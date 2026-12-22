@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { appendChatLog } = require("./_logStore");
+const { appendChatLog, readChatLogs, verifySyncAuth } = require("./_logStore");
 
 const DEFAULT_KB_RAW_URL =
   "https://raw.githubusercontent.com/ecevest-ctrl/dfans-support-demo/main/kb/system_prompt_en.md";
@@ -243,11 +243,24 @@ function redactSecrets(msg) {
 
 module.exports = async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();
+  }
+
+  // Allow GET /api/chat?logs=1 (with sync auth) in the exact same function container
+  // so warm /tmp logs and KV logs are both guaranteed reachable from the same Lambda!
+  if (req.method === "GET" && (req.query?.logs === "1" || req.headers?.authorization || req.headers?.Authorization)) {
+    if (!verifySyncAuth(req, process.env)) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    const limit = req.query?.limit || 200;
+    const unhandledOnly = req.query?.unhandled === "1" || req.query?.unhandled === "true";
+    const after = req.query?.after || "";
+    const result = await readChatLogs(process.env, { limit, unhandledOnly, after });
+    return res.status(200).json(result);
   }
 
   if (req.method !== "POST") {
