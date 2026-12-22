@@ -417,6 +417,19 @@
     const sendBtn = document.getElementById("sendBtn");
 
     const history = [];
+    const sessionId = (() => {
+      try {
+        const key = "dfans_support_sid";
+        let sid = sessionStorage.getItem(key);
+        if (!sid) {
+          sid = "sess_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
+          sessionStorage.setItem(key, sid);
+        }
+        return sid;
+      } catch {
+        return "sess_" + Math.random().toString(36).slice(2, 10);
+      }
+    })();
 
     function setQuickPanelCollapsed(collapsed) {
       quickPanel.classList.toggle("collapsed", collapsed);
@@ -472,7 +485,7 @@
         const resp = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: history }),
+          body: JSON.stringify({ sessionId, messages: history }),
         });
 
         const data = await resp.json().catch(() => ({}));

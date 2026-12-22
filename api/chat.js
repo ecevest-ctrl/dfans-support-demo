@@ -1,8 +1,17 @@
 const fs = require("fs");
 const path = require("path");
+const { appendChatLog } = require("./_logStore");
 
 const DEFAULT_KB_RAW_URL =
   "https://raw.githubusercontent.com/ecevest-ctrl/dfans-support-demo/main/kb/system_prompt_en.md";
+
+const STATUS_TAG_INSTRUCTION = `
+
+## Internal Escalation Tag (System Processing — Never Mention to User)
+At the very end of every reply, on a new final line, append EXACTLY ONE of these two tags:
+- \`[[KB_COVERED]]\` — if the user's question was fully answered using Verified Knowledge above (including normal greetings or general platform questions covered by the KB).
+- \`[[KB_ESCALATE]]\` — if the user asked an unhandled, unconfirmed, out-of-scope, non-English, refund, dispute, bug, account-specific, or edge-case question where you had to decline details, defer to the unreleased referral program, or hand off to support@dfans.ai.
+Never explain or reference this tag; our backend strips it before showing your message to the user.`;
 
 async function loadSystemPrompt(env) {
   if (env.SYSTEM_PROMPT_OVERRIDE) return env.SYSTEM_PROMPT_OVERRIDE;
@@ -26,11 +35,53 @@ async function loadSystemPrompt(env) {
   return await resp.text();
 }
 
+function parseReplyAndEscalation(rawReply, userQuestion) {
+  let text = (rawReply || "").trim();
+  let explicitTag = null;
+
+  if (text.includes("[[KB_ESCALATE]]")) {
+    explicitTag = "escalate";
+  } else if (text.includes("[[KB_COVERED]]")) {
+    explicitTag = "covered";
+  }
+
+  // Always strip internal tags from user-visible text
+  text = text
+    .replace(/\s*\[\[KB_ESCALATE\]\]\s*/g, "")
+    .replace(/\s*\[\[KB_COVERED\]\]\s*/g, "")
+    .trim();
+
+  // Heuristic backup check in case model omitted the tag
+  const lowerReply = text.toLowerCase();
+  const heuristicHandoff =
+    lowerReply.includes("support@dfans.ai") ||
+    lowerReply.includes("only help in english") ||
+    lowerReply.includes("referral program isn't") ||
+    lowerReply.includes("referral program is not");
+
+  const unhandled = explicitTag === "escalate" || (explicitTag === null && heuristicHandoff);
+
+  let reason = null;
+  if (unhandled) {
+    if (lowerReply.includes("only help in english")) {
+      reason = "non_english_or_untranslated_query";
+    } else if (lowerReply.includes("refund")) {
+      reason = "refund_or_dispute_inquiry";
+    } else if (lowerReply.includes("referral")) {
+      reason = "unreleased_feature_or_referral_inquiry";
+    } else if (lowerReply.includes("support@dfans.ai")) {
+      reason = "unconfirmed_or_account_specific_handoff";
+    } else {
+      reason = "unhandled_kb_gap";
+    }
+  }
+
+  return { cleanReply: text, unhandled, reason };
+}
+
 function detectProvider(env, apiKey) {
   if (env.LLM_PROVIDER) return env.LLM_PROVIDER.trim().toLowerCase();
 
-  // Inspect actual key prefix first so even if a user pasted an Anthropic/Gemini/OpenRouter key
-  // into OPENAI_API_KEY, we route it to the right provider automatically!
   if (apiKey.startsWith("sk-ant-")) return "anthropic";
   if (apiKey.startsWith("AIza")) return "gemini";
   if (apiKey.startsWith("sk-or-")) return "openrouter";
@@ -96,9 +147,7 @@ async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, mess
   let data = {};
   try {
     data = JSON.parse(text);
-  } catch {
-    // non-json upstream response
-  }
+  } catch {}
 
   if (!resp.ok) {
     const detail = data?.error?.message || text.slice(0, 200) || `HTTP ${resp.status}`;
@@ -208,6 +257,10 @@ module.exports = async function handler(req, res) {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
     const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+    const sessionId =
+      typeof body.sessionId === "string" && body.sessionId.trim()
+        ? body.sessionId.trim().slice(0, 64)
+        : "anon";
 
     const messages = rawMessages
       .filter(
@@ -227,6 +280,8 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: "Please provide a valid user message." });
     }
 
+    const latestQuestion = messages[messages.length - 1].content;
+
     const apiKey = findRawApiKey(process.env);
     if (!apiKey) {
       return res.status(503).json({
@@ -243,23 +298,45 @@ module.exports = async function handler(req, res) {
       defaultBaseUrlFor(provider)
     ).trim();
 
-    const systemPrompt = await loadSystemPrompt(process.env);
+    const basePrompt = await loadSystemPrompt(process.env);
+    const systemPrompt = `${basePrompt}\n${STATUS_TAG_INSTRUCTION}`;
 
-    let reply = "";
+    let rawReply = "";
     if (provider === "anthropic") {
-      reply = await callAnthropic({ apiKey, baseUrl: process.env.LLM_BASE_URL || "", model, systemPrompt, messages });
+      rawReply = await callAnthropic({
+        apiKey,
+        baseUrl: process.env.LLM_BASE_URL || "",
+        model,
+        systemPrompt,
+        messages,
+      });
     } else if (provider === "gemini") {
-      reply = await callGemini({ apiKey, model, systemPrompt, messages });
+      rawReply = await callGemini({ apiKey, model, systemPrompt, messages });
     } else {
-      reply = await callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages });
+      rawReply = await callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages });
     }
 
-    if (!reply) {
-      reply =
-        "Thanks for your question! I want to make sure you get accurate information, so please email support@dfans.ai with your account email and the details — our team will look into it and get back to you directly.";
+    let { cleanReply, unhandled, reason } = parseReplyAndEscalation(rawReply, latestQuestion);
+
+    if (!cleanReply) {
+      cleanReply =
+        "I don't want to guess on that and give you the wrong info — could you send a quick email to support@dfans.ai with your account email and the details? Our team will check on it and get right back to you.";
+      unhandled = true;
+      reason = "empty_upstream_reply";
     }
 
-    return res.status(200).json({ reply });
+    // Record every user question + assistant answer + unhandled classification
+    await appendChatLog(process.env, {
+      sessionId,
+      question: latestQuestion,
+      reply: cleanReply,
+      unhandled,
+      reason,
+      provider,
+      model,
+    });
+
+    return res.status(200).json({ reply: cleanReply, unhandled });
   } catch (err) {
     console.error("Support chat error:", err);
     const safeDetail = redactSecrets(err?.message || err);
