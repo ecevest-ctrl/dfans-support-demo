@@ -16,7 +16,7 @@ Lightweight 24/7 online customer support page backed directly by the knowledge b
 3. Under **Environment Variables**, add **one** of the following LLM API keys:
    - `OPENAI_API_KEY` (defaults to `gpt-4o-mini`; also supports any OpenAI-compatible provider if `LLM_BASE_URL` and `LLM_MODEL` are set)
    - `ANTHROPIC_API_KEY` (defaults to `claude-3-5-haiku-latest`)
-   - `GEMINI_API_KEY` (defaults to `gemini-2.0-flash`)
+   - `GEMINI_API_KEY` (defaults to `gemini-3.8-flash`)
    *(Optional)* Set `LLM_MODEL` to specify another model name.
 4. Click **Deploy**. Share the generated `https://...vercel.app` link with external users for testing.
 
