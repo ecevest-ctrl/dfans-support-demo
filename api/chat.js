@@ -1,35 +1,83 @@
 const fs = require("fs");
 const path = require("path");
 
-function loadSystemPrompt() {
-  const kbPath = path.join(process.cwd(), "kb", "system_prompt_en.md");
-  return fs.readFileSync(kbPath, "utf8");
+const DEFAULT_KB_RAW_URL =
+  "https://raw.githubusercontent.com/ecevest-ctrl/dfans-support-demo/main/kb/system_prompt_en.md";
+
+async function loadSystemPrompt(env) {
+  if (env.SYSTEM_PROMPT_OVERRIDE) return env.SYSTEM_PROMPT_OVERRIDE;
+
+  const candidates = [
+    path.join(process.cwd(), "kb", "system_prompt_en.md"),
+    path.join(__dirname, "..", "kb", "system_prompt_en.md"),
+  ];
+
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      return fs.readFileSync(p, "utf8");
+    }
+  }
+
+  const rawUrl = env.KB_RAW_URL || DEFAULT_KB_RAW_URL;
+  const resp = await fetch(rawUrl);
+  if (!resp.ok) {
+    throw new Error(`Failed to load knowledge base from ${rawUrl} (HTTP ${resp.status})`);
+  }
+  return await resp.text();
 }
 
-function detectProvider(env) {
-  if (env.LLM_PROVIDER) return env.LLM_PROVIDER.toLowerCase();
-  if (env.OPENAI_API_KEY) return "openai";
+function detectProvider(env, apiKey) {
+  if (env.LLM_PROVIDER) return env.LLM_PROVIDER.trim().toLowerCase();
+
+  // Inspect actual key prefix first so even if a user pasted an Anthropic/Gemini/OpenRouter key
+  // into OPENAI_API_KEY, we route it to the right provider automatically!
+  if (apiKey.startsWith("sk-ant-")) return "anthropic";
+  if (apiKey.startsWith("AIza")) return "gemini";
+  if (apiKey.startsWith("sk-or-")) return "openrouter";
+
   if (env.ANTHROPIC_API_KEY) return "anthropic";
   if (env.GEMINI_API_KEY || env.GOOGLE_API_KEY) return "gemini";
+  if (env.OPENROUTER_API_KEY) return "openrouter";
+  if (env.DEEPSEEK_API_KEY) return "deepseek";
 
-  const key = env.LLM_API_KEY || "";
-  if (key.startsWith("sk-ant-")) return "anthropic";
-  if (key.startsWith("AIza")) return "gemini";
   return "openai";
 }
 
-function getApiKey(provider, env) {
-  if (provider === "anthropic") {
-    return env.ANTHROPIC_API_KEY || env.LLM_API_KEY || "";
-  }
-  if (provider === "gemini") {
-    return env.GEMINI_API_KEY || env.GOOGLE_API_KEY || env.LLM_API_KEY || "";
-  }
-  return env.OPENAI_API_KEY || env.LLM_API_KEY || "";
+function findRawApiKey(env) {
+  const raw =
+    env.OPENAI_API_KEY ||
+    env.ANTHROPIC_API_KEY ||
+    env.GEMINI_API_KEY ||
+    env.GOOGLE_API_KEY ||
+    env.OPENROUTER_API_KEY ||
+    env.DEEPSEEK_API_KEY ||
+    env.LLM_API_KEY ||
+    env.API_KEY ||
+    "";
+  return raw.trim();
+}
+
+function defaultBaseUrlFor(provider) {
+  if (provider === "openrouter") return "https://openrouter.ai/api/v1";
+  if (provider === "deepseek") return "https://api.deepseek.com/v1";
+  return "https://api.openai.com/v1";
+}
+
+function defaultModelFor(provider) {
+  if (provider === "anthropic") return "claude-3-5-haiku-latest";
+  if (provider === "gemini") return "gemini-3.8-flash";
+  if (provider === "openrouter") return "openai/gpt-4o-mini";
+  if (provider === "deepseek") return "deepseek-chat";
+  return "gpt-4o-mini";
 }
 
 async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages }) {
-  const url = `${(baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "")}/chat/completions`;
+  const cleanBase = (baseUrl || "https://api.openai.com/v1")
+    .trim()
+    .replace(/\/chat\/completions\/?$/, "")
+    .replace(/\/+$/, "");
+  const url = `${cleanBase}/chat/completions`;
+
   const resp = await fetch(url, {
     method: "POST",
     headers: {
@@ -37,22 +85,36 @@ async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, mess
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: model || "gpt-4o-mini",
+      model,
       temperature: 0.2,
       max_tokens: 800,
       messages: [{ role: "system", content: systemPrompt }, ...messages],
     }),
   });
 
-  const data = await resp.json().catch(() => ({}));
+  const text = await resp.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // non-json upstream response
+  }
+
   if (!resp.ok) {
-    throw new Error(data?.error?.message || `Upstream API error (${resp.status})`);
+    const detail = data?.error?.message || text.slice(0, 200) || `HTTP ${resp.status}`;
+    throw new Error(`[${model} @ ${cleanBase}] ${detail}`);
   }
   return data?.choices?.[0]?.message?.content?.trim() || "";
 }
 
 async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages }) {
-  const url = `${(baseUrl || "https://api.anthropic.com").replace(/\/+$/, "")}/v1/messages`;
+  const cleanBase = (baseUrl || "https://api.anthropic.com")
+    .trim()
+    .replace(/\/v1\/messages\/?$/, "")
+    .replace(/\/v1\/?$/, "")
+    .replace(/\/+$/, "");
+  const url = `${cleanBase}/v1/messages`;
+
   const resp = await fetch(url, {
     method: "POST",
     headers: {
@@ -61,7 +123,7 @@ async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages })
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({
-      model: model || "claude-3-5-haiku-latest",
+      model,
       max_tokens: 800,
       temperature: 0.2,
       system: systemPrompt,
@@ -69,9 +131,15 @@ async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages })
     }),
   });
 
-  const data = await resp.json().catch(() => ({}));
+  const text = await resp.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {}
+
   if (!resp.ok) {
-    throw new Error(data?.error?.message || `Anthropic API error (${resp.status})`);
+    const detail = data?.error?.message || text.slice(0, 200) || `HTTP ${resp.status}`;
+    throw new Error(`[Anthropic ${model}] ${detail}`);
   }
   const textBlocks = (data?.content || [])
     .filter((b) => b.type === "text")
@@ -80,9 +148,9 @@ async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages })
 }
 
 async function callGemini({ apiKey, model, systemPrompt, messages }) {
-  const modelName = model || "gemini-2.0-flash";
+  const cleanModel = (model || "gemini-3.8-flash").replace(/^models\//, "");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    modelName
+    cleanModel
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const contents = messages.map((m) => ({
@@ -103,12 +171,25 @@ async function callGemini({ apiKey, model, systemPrompt, messages }) {
     }),
   });
 
-  const data = await resp.json().catch(() => ({}));
+  const text = await resp.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {}
+
   if (!resp.ok) {
-    throw new Error(data?.error?.message || `Gemini API error (${resp.status})`);
+    const detail = data?.error?.message || text.slice(0, 200) || `HTTP ${resp.status}`;
+    throw new Error(`[Gemini ${model}] ${detail}`);
   }
   const parts = data?.candidates?.[0]?.content?.parts || [];
   return parts.map((p) => p.text || "").join("").trim();
+}
+
+function redactSecrets(msg) {
+  if (!msg) return "Unknown error";
+  return String(msg)
+    .replace(/sk-[A-Za-z0-9_-]{8,}/g, "sk-***")
+    .replace(/AIza[A-Za-z0-9_-]{8,}/g, "AIza***");
 }
 
 module.exports = async function handler(req, res) {
@@ -146,23 +227,27 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: "Please provide a valid user message." });
     }
 
-    const systemPrompt = loadSystemPrompt();
-    const provider = detectProvider(process.env);
-    const apiKey = getApiKey(provider, process.env);
-
+    const apiKey = findRawApiKey(process.env);
     if (!apiKey) {
       return res.status(503).json({
         error:
-          "Support assistant API key is not configured yet. Please set OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or LLM_API_KEY in deployment environment variables.",
+          "Support assistant API key is not configured yet. In Vercel Project Settings -> Environment Variables, add OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or DEEPSEEK_API_KEY, then Redeploy.",
       });
     }
 
-    const model = process.env.LLM_MODEL || "";
-    const baseUrl = process.env.OPENAI_BASE_URL || process.env.LLM_BASE_URL || "";
+    const provider = detectProvider(process.env, apiKey);
+    const model = (process.env.LLM_MODEL || defaultModelFor(provider)).trim();
+    const baseUrl = (
+      process.env.OPENAI_BASE_URL ||
+      process.env.LLM_BASE_URL ||
+      defaultBaseUrlFor(provider)
+    ).trim();
+
+    const systemPrompt = await loadSystemPrompt(process.env);
 
     let reply = "";
     if (provider === "anthropic") {
-      reply = await callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages });
+      reply = await callAnthropic({ apiKey, baseUrl: process.env.LLM_BASE_URL || "", model, systemPrompt, messages });
     } else if (provider === "gemini") {
       reply = await callGemini({ apiKey, model, systemPrompt, messages });
     } else {
@@ -177,8 +262,9 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({ reply });
   } catch (err) {
     console.error("Support chat error:", err);
+    const safeDetail = redactSecrets(err?.message || err);
     return res.status(500).json({
-      error: "Unable to process your request right now. Please try again or email support@dfans.ai.",
+      error: `LLM API Error: ${safeDetail}`,
     });
   }
 };

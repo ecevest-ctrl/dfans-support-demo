@@ -115,7 +115,7 @@ export async function onRequestPost(context) {
         .join("\n")
         .trim();
     } else if (provider === "gemini") {
-      const modelName = model || "gemini-2.0-flash";
+      const modelName = (model || "gemini-3.8-flash").replace(/^models\//, "");
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         modelName
       )}:generateContent?key=${encodeURIComponent(apiKey)}`;
