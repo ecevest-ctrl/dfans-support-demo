@@ -1,0 +1,9 @@
+{
+  "name": "dfans-support-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "dFans Official Customer Support Demo (GitHub KB + Serverless Chat UI)",
+  "engines": {
+    "node": ">=18"
+  }
+}

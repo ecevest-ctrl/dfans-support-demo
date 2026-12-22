@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "functions": {
+    "api/chat.js": {
+      "includeFiles": "kb/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/chat", "destination": "/api/chat.js" },
+    { "source": "/(.*)", "destination": "/public/$1" }
+  ]
+}
