@@ -86,7 +86,7 @@ async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, mess
     },
     body: JSON.stringify({
       model,
-      temperature: 0.2,
+      temperature: 0.55,
       max_tokens: 800,
       messages: [{ role: "system", content: systemPrompt }, ...messages],
     }),
@@ -125,7 +125,7 @@ async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages })
     body: JSON.stringify({
       model,
       max_tokens: 800,
-      temperature: 0.2,
+      temperature: 0.55,
       system: systemPrompt,
       messages,
     }),
@@ -165,7 +165,7 @@ async function callGemini({ apiKey, model, systemPrompt, messages }) {
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
       generationConfig: {
-        temperature: 0.2,
+        temperature: 0.55,
         maxOutputTokens: 800,
       },
     }),
