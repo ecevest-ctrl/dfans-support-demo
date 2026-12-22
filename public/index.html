@@ -38,7 +38,7 @@
     .chat-container {
       width: 100%;
       max-width: 720px;
-      height: min(85vh, 760px);
+      height: min(88vh, 800px);
       background: var(--panel);
       border: 1px solid var(--panel-border);
       border-radius: 16px;
@@ -160,27 +160,120 @@
       border-bottom-left-radius: 4px;
     }
 
-    .suggestions {
-      padding: 0 20px 12px;
+    /* Collapsible Quick Questions Drawer above input */
+    .quick-panel {
+      border-top: 1px solid var(--panel-border);
+      background: rgba(16, 20, 30, 0.92);
+    }
+
+    .quick-toggle {
+      width: 100%;
+      padding: 10px 18px;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
       display: flex;
-      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+
+    .quick-toggle:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .quick-toggle-left {
+      display: flex;
+      align-items: center;
       gap: 8px;
     }
 
-    .chip {
-      background: rgba(99, 102, 241, 0.12);
-      border: 1px solid rgba(99, 102, 241, 0.3);
+    .quick-badge {
+      background: rgba(99, 102, 241, 0.18);
       color: #c7d2fe;
-      font-size: 12px;
-      padding: 6px 12px;
+      border: 1px solid rgba(99, 102, 241, 0.35);
+      font-size: 11px;
+      padding: 1px 7px;
       border-radius: 999px;
-      cursor: pointer;
-      transition: all 0.15s ease;
+      font-weight: 600;
     }
 
-    .chip:hover {
-      background: rgba(99, 102, 241, 0.25);
-      color: #fff;
+    .quick-chevron {
+      font-size: 11px;
+      transition: transform 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .quick-panel.collapsed .quick-chevron-icon {
+      transform: rotate(-90deg);
+    }
+
+    .quick-chevron-icon {
+      display: inline-block;
+      transition: transform 0.2s ease;
+    }
+
+    .quick-list {
+      padding: 2px 18px 14px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .quick-panel.collapsed .quick-list {
+      display: none;
+    }
+
+    @media (max-width: 560px) {
+      .quick-list {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .quick-option {
+      text-align: left;
+      background: rgba(30, 36, 54, 0.75);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      color: var(--text);
+    }
+
+    .quick-option:hover:not(:disabled) {
+      border-color: rgba(99, 102, 241, 0.65);
+      background: rgba(99, 102, 241, 0.14);
+      transform: translateY(-1px);
+    }
+
+    .quick-option:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .quick-tag {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #a5b4fc;
+    }
+
+    .quick-q {
+      font-size: 13px;
+      line-height: 1.35;
+      color: #e5e7eb;
     }
 
     .input-area {
@@ -264,16 +357,44 @@
     <main id="messages" class="messages">
       <div class="msg-row assistant">
         <span class="sender-label">dFans Official</span>
-        <div class="bubble">Hi! I'm the official dFans support assistant. Ask me anything about creator onboarding, earnings &amp; payouts, AI Business Radar, subscriptions, or fan payments.</div>
+        <div class="bubble">Hi! I'm the official dFans support assistant. Pick a common question below or type anything you'd like to know about creator monetization, traffic, AI content rules, or payouts.</div>
       </div>
     </main>
 
-    <div id="suggestions" class="suggestions">
-      <button type="button" class="chip" data-q="What is dFans and how does it work?">What is dFans?</button>
-      <button type="button" class="chip" data-q="What is the creator revenue split and payout fee?">Earnings &amp; Payouts</button>
-      <button type="button" class="chip" data-q="Do creators or fans need KYC?">KYC Requirements</button>
-      <button type="button" class="chip" data-q="Is AI-generated content allowed on dFans?">AI Content Policy</button>
-    </div>
+    <section id="quickPanel" class="quick-panel" aria-label="Common Questions">
+      <button type="button" id="quickToggle" class="quick-toggle" aria-expanded="true">
+        <span class="quick-toggle-left">
+          <span>Quick Questions</span>
+          <span class="quick-badge">4</span>
+        </span>
+        <span class="quick-chevron">
+          <span id="quickToggleText">Hide</span>
+          <span class="quick-chevron-icon">▾</span>
+        </span>
+      </button>
+
+      <div id="quickList" class="quick-list">
+        <button type="button" class="quick-option" data-q="How do I monetize my content here?">
+          <span class="quick-tag">1. Profit</span>
+          <span class="quick-q">How do I monetize my content here?</span>
+        </button>
+
+        <button type="button" class="quick-option" data-q="How do I get more eyes on my profile?">
+          <span class="quick-tag">2. Traffic</span>
+          <span class="quick-q">How do I get more eyes on my profile?</span>
+        </button>
+
+        <button type="button" class="quick-option" data-q="Can I monetize AI-generated images or videos?">
+          <span class="quick-tag">3. Policy</span>
+          <span class="quick-q">Can I monetize AI-generated images or videos?</span>
+        </button>
+
+        <button type="button" class="quick-option" data-q="How do I withdraw my earnings and what are the processing times?">
+          <span class="quick-tag">4. Payouts</span>
+          <span class="quick-q">How do I withdraw my earnings and what are the processing times?</span>
+        </button>
+      </div>
+    </section>
 
     <form id="chatForm" class="input-area">
       <textarea id="userInput" placeholder="Ask a question in English..." rows="1" required></textarea>
@@ -287,12 +408,34 @@
 
   <script>
     const messagesEl = document.getElementById("messages");
-    const suggestionsEl = document.getElementById("suggestions");
+    const quickPanel = document.getElementById("quickPanel");
+    const quickToggle = document.getElementById("quickToggle");
+    const quickToggleText = document.getElementById("quickToggleText");
+    const quickOptions = document.querySelectorAll(".quick-option");
     const chatForm = document.getElementById("chatForm");
     const userInput = document.getElementById("userInput");
     const sendBtn = document.getElementById("sendBtn");
 
     const history = [];
+
+    function setQuickPanelCollapsed(collapsed) {
+      quickPanel.classList.toggle("collapsed", collapsed);
+      quickToggle.setAttribute("aria-expanded", String(!collapsed));
+      quickToggleText.textContent = collapsed ? "Show" : "Hide";
+    }
+
+    quickToggle.addEventListener("click", () => {
+      const isCollapsed = quickPanel.classList.contains("collapsed");
+      setQuickPanelCollapsed(!isCollapsed);
+    });
+
+    function setControlsDisabled(disabled) {
+      sendBtn.disabled = disabled;
+      userInput.disabled = disabled;
+      quickOptions.forEach((btn) => {
+        btn.disabled = disabled;
+      });
+    }
 
     function appendMessage(role, text) {
       const row = document.createElement("div");
@@ -315,18 +458,13 @@
 
     async function sendQuestion(text) {
       const trimmed = text.trim();
-      if (!trimmed) return;
-
-      if (suggestionsEl) {
-        suggestionsEl.style.display = "none";
-      }
+      if (!trimmed || sendBtn.disabled) return;
 
       appendMessage("user", trimmed);
       history.push({ role: "user", content: trimmed });
 
       userInput.value = "";
-      sendBtn.disabled = true;
-      userInput.disabled = true;
+      setControlsDisabled(true);
 
       const loadingBubble = appendMessage("assistant", "Thinking...");
 
@@ -348,8 +486,7 @@
       } catch (err) {
         loadingBubble.textContent = "Network error. Please check your connection or email support@dfans.ai.";
       } finally {
-        sendBtn.disabled = false;
-        userInput.disabled = false;
+        setControlsDisabled(false);
         userInput.focus();
         messagesEl.scrollTop = messagesEl.scrollHeight;
       }
@@ -367,9 +504,9 @@
       }
     });
 
-    document.querySelectorAll(".chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        sendQuestion(chip.getAttribute("data-q") || "");
+    quickOptions.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendQuestion(btn.getAttribute("data-q") || "");
       });
     });
   </script>
