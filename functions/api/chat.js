@@ -102,7 +102,7 @@ export async function onRequestPost(context) {
         body: JSON.stringify({
           model: model || "claude-3-5-haiku-latest",
           max_tokens: 800,
-          temperature: 0.2,
+          temperature: 0.55,
           system: systemPrompt,
           messages,
         }),
@@ -129,7 +129,7 @@ export async function onRequestPost(context) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
-          generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
+          generationConfig: { temperature: 0.55, maxOutputTokens: 800 },
         }),
       });
       const data = await resp.json().catch(() => ({}));
@@ -148,7 +148,7 @@ export async function onRequestPost(context) {
         },
         body: JSON.stringify({
           model: model || "gpt-4o-mini",
-          temperature: 0.2,
+          temperature: 0.55,
           max_tokens: 800,
           messages: [{ role: "system", content: systemPrompt }, ...messages],
         }),
