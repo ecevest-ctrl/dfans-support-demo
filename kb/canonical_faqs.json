@@ -1,5 +1,5 @@
 {
-  "version": "v4",
+  "version": "v4.5",
   "locale": "en",
   "faqs": [
     {
@@ -20,7 +20,7 @@
         "what monetization options does dfans offer",
         "how can i make money on dfans"
       ],
-      "reply": "You have a few flexible ways to earn all in one place — monthly Subscriptions, curated Collections, Pay-Per-View (PPV) messages, and optional AI-assisted chatting. You keep 80% of everything you earn (with prices ranging from $5 to $200 USD), and our built-in AI Business Radar surfaces practical daily insights so you can price smarter and convert more of your fans."
+      "reply": "You can earn through multiple streams in one place — monthly Subscriptions, curated Collections, Pay-Per-View (PPV) messages, and optional AI-assisted chatting. You keep 80% of everything you earn, and our built-in AI Business Radar surfaces daily insights to help you price smarter and convert more of your fans."
     },
     {
       "id": "traffic",
@@ -51,7 +51,7 @@
         "what payment methods are used for payouts",
         "what is dfans payout cycle"
       ],
-      "reply": "You can withdraw your earnings in either fiat currency or USDT — just pick whichever works best for you on your payout page (converting fiat earnings to USDT is free, with only a 1% network fee, minimum 1 USDT). Processing times depend on the settlement schedules of our third-party payment partners and banks, and the moment funds settle with us, we release your payout right away."
+      "reply": "dFans supports payouts in both fiat currency and USDT — just pick the option that works best for you on your payout page. Processing times depend on the settlement schedules of our third-party payment partners and banks, and as soon as funds settle with us, we release your payout right away."
     },
     {
       "id": "revenue_split",
