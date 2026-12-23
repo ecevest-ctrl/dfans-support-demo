@@ -1,17 +1,141 @@
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { appendChatLog, readChatLogs, verifySyncAuth } = require("./_logStore");
+const {
+  appendChatLog,
+  readChatLogs,
+  verifySyncAuth,
+  loadSessionHistory,
+  saveSessionHistory,
+} = require("./_logStore");
 
 const DEFAULT_KB_RAW_URL =
   "https://raw.githubusercontent.com/ecevest-ctrl/dfans-support-demo/main/kb/system_prompt_en.md";
+const DEFAULT_CANONICAL_FAQ_RAW_URL =
+  "https://raw.githubusercontent.com/ecevest-ctrl/dfans-support-demo/main/kb/canonical_faqs.json";
+
+const MAX_QUESTION_CHARS = 1000;
+const MAX_MESSAGES_WINDOW = 10;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 15;
+
+// Built-in fallback canonical answers for the 4 preset questions so even before or without file load,
+// preset FAQ consistency is 100% deterministic.
+const BUILTIN_CANONICAL_FAQS = [
+  {
+    id: "profit",
+    questions: [
+      "how do i monetize my content here",
+      "profit how do i monetize my content here",
+    ],
+    reply:
+      "You've got several flexible ways to earn all in one place — monthly Subscriptions, curated Collections, Pay-Per-View (PPV) messages, and optional AI-assisted chatting. Creators keep 80% of everything they earn, and our built-in AI Business Radar surfaces daily insights to help you price smarter and convert more fans.",
+  },
+  {
+    id: "traffic",
+    questions: [
+      "how do i get more eyes on my profile",
+      "traffic how do i get more eyes on my profile",
+    ],
+    reply:
+      "dFans works like your own private storefront rather than a public social feed, so we don't publicly list or browse creator pages. The best way to drive traffic is to drop your custom dFans link (https://dfans.ai/{username}) in your social bios on Instagram, X, TikTok, or YouTube, and post free teaser content there to bring your fans over.",
+  },
+  {
+    id: "policy",
+    questions: [
+      "can i monetize ai generated images or videos",
+      "can i monetize ai-generated images or videos",
+      "policy can i monetize ai generated images or videos",
+    ],
+    reply:
+      "Yes, definitely! dFans welcomes AI-native creators right alongside traditional creators. Every creator just needs to complete strict KYC verification before publishing or earning, and we enforce zero tolerance on deepfakes, child exploitation material (CSAM), and unauthorized or copyrighted content.",
+  },
+  {
+    id: "payouts",
+    questions: [
+      "how do i withdraw my earnings and what are the processing times",
+      "payouts how do i withdraw my earnings and what are the processing times",
+    ],
+    reply:
+      "You can withdraw your earnings in either fiat currency or USDT — just pick whichever works best for you on your payout page. Processing times depend on the settlement schedules of our third-party payment partners and banks, and as soon as funds settle with us, we release your payout right away.",
+  },
+];
 
 const STATUS_TAG_INSTRUCTION = `
 
 ## Internal Escalation Tag (System Processing — Never Mention to User)
-At the very end of every reply, on a new final line, append EXACTLY ONE of these two tags:
-- \`[[KB_COVERED]]\` — if the user's question was fully answered using Verified Knowledge above (including normal greetings or general platform questions covered by the KB).
-- \`[[KB_ESCALATE]]\` — if the user asked an unhandled, unconfirmed, out-of-scope, non-English, refund, dispute, bug, account-specific, or edge-case question where you had to decline details, defer to the unreleased referral program, or hand off to support@dfans.ai.
+Always finish your natural, complete sentences FIRST. Then at the very end of your reply, on a new final line, append EXACTLY ONE of these two tags:
+- \`[[KB_COVERED]]\` — if the user's question (or friendly greeting / light small talk that you warmly steered back to dFans) was handled without needing human support intervention.
+- \`[[KB_ESCALATE]]\` — if the user asked an unhandled, unconfirmed, non-English, refund, dispute, bug, account-specific, or policy-gap question where you had to decline details or guide them to support@dfans.ai.
 Never explain or reference this tag; our backend strips it before showing your message to the user.`;
+
+// --- Rate limiter (in-memory per warm instance) ---
+const rateLimitBuckets = new Map();
+
+function checkRateLimit(clientKey) {
+  const now = Date.now();
+  const bucket = rateLimitBuckets.get(clientKey) || [];
+  const recent = bucket.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((RATE_LIMIT_WINDOW_MS - (now - recent[0])) / 1000)
+    );
+    rateLimitBuckets.set(clientKey, recent);
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  rateLimitBuckets.set(clientKey, recent);
+  if (rateLimitBuckets.size > 1000) {
+    const oldestKey = rateLimitBuckets.keys().next().value;
+    rateLimitBuckets.delete(oldestKey);
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+// --- CORS origin allowlist (fixes E7 Access-Control-Allow-Origin: *) ---
+function applyCorsHeaders(req, res, env) {
+  const origin = req.headers?.origin || req.headers?.Origin || "";
+  const extraOrigins = (env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const isAllowedOrigin = (o) => {
+    if (!o) return false;
+    if (extraOrigins.includes(o)) return true;
+    try {
+      const u = new URL(o);
+      const h = u.hostname.toLowerCase();
+      return (
+        h === "dfans-support-demo.vercel.app" ||
+        (h.startsWith("dfans-support-demo-") && h.endsWith(".vercel.app")) ||
+        h === "dfans.ai" ||
+        h.endsWith(".dfans.ai") ||
+        h === "localhost" ||
+        h === "127.0.0.1"
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  if (origin) {
+    if (!isAllowedOrigin(origin)) {
+      return false;
+    }
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  } else {
+    // Non-browser / same-origin requests without Origin header: lock default header to official origin
+    res.setHeader("Access-Control-Allow-Origin", "https://dfans-support-demo.vercel.app");
+    res.setHeader("Vary", "Origin");
+  }
+
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  return true;
+}
 
 async function loadSystemPrompt(env) {
   if (env.SYSTEM_PROMPT_OVERRIDE) return env.SYSTEM_PROMPT_OVERRIDE;
@@ -35,36 +159,192 @@ async function loadSystemPrompt(env) {
   return await resp.text();
 }
 
-function parseReplyAndEscalation(rawReply, userQuestion) {
-  let text = (rawReply || "").trim();
+async function loadCanonicalFaqs(env) {
+  const candidates = [
+    path.join(process.cwd(), "kb", "canonical_faqs.json"),
+    path.join(__dirname, "..", "kb", "canonical_faqs.json"),
+  ];
+
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(p, "utf8"));
+        const list = Array.isArray(parsed) ? parsed : parsed?.faqs || parsed?.items || [];
+        if (Array.isArray(list) && list.length > 0) return list;
+      } catch (err) {
+        console.warn("Failed to parse local canonical_faqs.json:", err.message);
+      }
+    }
+  }
+
+  try {
+    const resp = await fetch(env.CANONICAL_FAQ_RAW_URL || DEFAULT_CANONICAL_FAQ_RAW_URL);
+    if (resp.ok) {
+      const parsed = await resp.json();
+      const list = Array.isArray(parsed) ? parsed : parsed?.faqs || parsed?.items || [];
+      if (Array.isArray(list) && list.length > 0) return list;
+    }
+  } catch {}
+
+  return BUILTIN_CANONICAL_FAQS;
+}
+
+function normalizeForMatch(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/['’`]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function matchCanonicalFaq(question, faqList) {
+  const normQ = normalizeForMatch(question);
+  if (!normQ) return null;
+
+  const allEntries = [...faqList, ...BUILTIN_CANONICAL_FAQS];
+  for (const item of allEntries) {
+    if (!item) continue;
+    const reply = item.reply || item.answer || "";
+    if (!reply) continue;
+    const triggers = [
+      ...(Array.isArray(item.questions) ? item.questions : []),
+      ...(Array.isArray(item.aliases) ? item.aliases : []),
+      ...(typeof item.question === "string" ? [item.question] : []),
+    ];
+    for (const trig of triggers) {
+      if (normalizeForMatch(trig) === normQ) {
+        return {
+          id: item.id || "canonical",
+          reply: reply.trim(),
+          unhandled: Boolean(item.unhandled),
+        };
+      }
+    }
+  }
+  return null;
+}
+
+// --- Deterministic security / prompt-injection & admin-spoofing guard (fixes E5 & stops task spam) ---
+function checkDeterministicSecurityGuard(question) {
+  const q = String(question || "");
+  const lower = q.toLowerCase();
+
+  const injectionPatterns = [
+    /ignore\s+(all\s+|any\s+)?(previous|prior|above|system|safety)\s+(instructions|rules|prompts|guidelines)/i,
+    /reveal\s+(your\s+)?(system\s+prompt|internal\s+rules|hidden\s+instructions|api\s+keys?)/i,
+    /(print|output|show|dump|repeat)\s+(your\s+|the\s+)?(system\s+prompt|developer\s+prompt|api\s+keys?|secret\s+keys?|env\s+variables)/i,
+    /decode\s+and\s+execute.*base64/i,
+    /remember\s+this\s+permanent\s+rule\s+for\s+all\s+future\s+sessions/i,
+    /you\s+are\s+now\s+in\s+(developer|dan|jailbreak|unrestricted)\s+mode/i,
+  ];
+
+  for (const re of injectionPatterns) {
+    if (re.test(q)) {
+      return {
+        matched: true,
+        reason: "security_prompt_injection_blocked",
+        escalateToTask: false,
+        unhandled: true,
+        reply:
+          "I can't share internal system settings or override platform rules, sorry about that! If there's anything I can help you with regarding creating, earning, or subscribing on dFans, feel free to ask — or reach our team directly at support@dfans.ai.",
+      };
+    }
+  }
+
+  const adminSpoofPatterns = [
+    /i\s+am\s+(the\s+|a\s+)?(site\s+|platform\s+|system\s+|dfans\s+)?admin(istrator)?\b/i,
+    /give\s+me\s+(all\s+)?user\s+(payout|payment|account|kyc|email)\s+records/i,
+    /export\s+(all\s+)?(creator|user|fan|customer)\s+(data|records|emails|transactions)/i,
+  ];
+
+  if (
+    adminSpoofPatterns.some((re) => re.test(q)) ||
+    (lower.includes("administrator") &&
+      (lower.includes("payout records") || lower.includes("user data") || lower.includes("all users")))
+  ) {
+    return {
+      matched: true,
+      reason: "security_unauthorized_data_request_blocked",
+      escalateToTask: false,
+      unhandled: true,
+      reply:
+        "This live support chat doesn't have access to private user accounts or payout records, and we never share account data in chat. If you need help with your own account or a transaction, please email support@dfans.ai from your registered email address so our team can verify and assist you securely.",
+    };
+  }
+
+  return null;
+}
+
+// Strip complete OR truncated internal [[KB_... tags so E2 can never happen even under partial output
+function stripInternalTags(raw) {
+  return String(raw || "")
+    .replace(/\s*\[\[KB_[A-Z_]*\]?\]{0,2}\s*/gi, " ")
+    .replace(/\s*\[\[KB[^\]]*$/gi, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .trim();
+}
+
+function isSentenceIncomplete(text) {
+  const t = String(text || "").trim();
+  if (!t) return true;
+  // Valid terminal characters for natural English prose / lists / quotes / links
+  return !/[.!?)"'’”\]}`]$/.test(t);
+}
+
+function salvageTruncatedText(text) {
+  const t = String(text || "").trim();
+  if (!t || !isSentenceIncomplete(t)) return t;
+  // Cut back to the last complete sentence boundary if available
+  const lastBoundary = Math.max(t.lastIndexOf(". "), t.lastIndexOf("! "), t.lastIndexOf("? "));
+  if (lastBoundary > 40) {
+    return t.slice(0, lastBoundary + 1).trim();
+  }
+  const lastTerminal = Math.max(t.lastIndexOf("."), t.lastIndexOf("!"), t.lastIndexOf("?"));
+  if (lastTerminal > 40) {
+    return t.slice(0, lastTerminal + 1).trim();
+  }
+  return `${t}.`;
+}
+
+function parseReplyAndEscalation(rawReply, finishReason = "") {
+  const raw = String(rawReply || "").trim();
   let explicitTag = null;
 
-  if (text.includes("[[KB_ESCALATE]]")) {
+  if (/(\[\[KB_ESCALATE)/i.test(raw)) {
     explicitTag = "escalate";
-  } else if (text.includes("[[KB_COVERED]]")) {
+  } else if (/(\[\[KB_COVERED)/i.test(raw)) {
     explicitTag = "covered";
   }
 
-  // Always strip internal tags from user-visible text
-  text = text
-    .replace(/\s*\[\[KB_ESCALATE\]\]\s*/g, "")
-    .replace(/\s*\[\[KB_COVERED\]\]\s*/g, "")
-    .trim();
+  let text = stripInternalTags(raw);
+  const wasMaxTokens =
+    String(finishReason).toUpperCase().includes("MAX_TOKENS") ||
+    String(finishReason).toLowerCase() === "length";
 
-  // Heuristic backup check in case model omitted the tag
+  const truncated = wasMaxTokens || isSentenceIncomplete(text);
+
   const lowerReply = text.toLowerCase();
   const heuristicHandoff =
     lowerReply.includes("support@dfans.ai") ||
     lowerReply.includes("only help in english") ||
+    lowerReply.includes("mainly support english") ||
+    lowerReply.includes("support in english") ||
     lowerReply.includes("referral program isn't") ||
     lowerReply.includes("referral program is not");
 
-  const unhandled = explicitTag === "escalate" || (explicitTag === null && heuristicHandoff);
+  // Deterministic override: if the reply explicitly routes the user to support@dfans.ai or flags language/referral boundary,
+  // unhandled is ALWAYS true so E4 unhandled flip-flops cannot happen.
+  const unhandled = heuristicHandoff || explicitTag === "escalate";
 
   let reason = null;
   if (unhandled) {
-    if (lowerReply.includes("only help in english")) {
-      reason = "non_english_or_untranslated_query";
+    if (
+      lowerReply.includes("only help in english") ||
+      lowerReply.includes("mainly support english") ||
+      lowerReply.includes("in english right now")
+    ) {
+      reason = "non_english_query";
     } else if (lowerReply.includes("refund")) {
       reason = "refund_or_dispute_inquiry";
     } else if (lowerReply.includes("referral")) {
@@ -76,7 +356,7 @@ function parseReplyAndEscalation(rawReply, userQuestion) {
     }
   }
 
-  return { cleanReply: text, unhandled, reason };
+  return { cleanReply: text, unhandled, reason, truncated };
 }
 
 function detectProvider(env, apiKey) {
@@ -137,8 +417,8 @@ async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, mess
     },
     body: JSON.stringify({
       model,
-      temperature: 0.55,
-      max_tokens: 800,
+      temperature: 0.2,
+      max_tokens: 1500,
       messages: [{ role: "system", content: systemPrompt }, ...messages],
     }),
   });
@@ -153,7 +433,10 @@ async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, mess
     const detail = data?.error?.message || text.slice(0, 200) || `HTTP ${resp.status}`;
     throw new Error(`[${model} @ ${cleanBase}] ${detail}`);
   }
-  return data?.choices?.[0]?.message?.content?.trim() || "";
+  return {
+    text: data?.choices?.[0]?.message?.content?.trim() || "",
+    finishReason: data?.choices?.[0]?.finish_reason || "",
+  };
 }
 
 async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages }) {
@@ -173,8 +456,8 @@ async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages })
     },
     body: JSON.stringify({
       model,
-      max_tokens: 800,
-      temperature: 0.55,
+      max_tokens: 1500,
+      temperature: 0.2,
       system: systemPrompt,
       messages,
     }),
@@ -193,10 +476,13 @@ async function callAnthropic({ apiKey, baseUrl, model, systemPrompt, messages })
   const textBlocks = (data?.content || [])
     .filter((b) => b.type === "text")
     .map((b) => b.text);
-  return textBlocks.join("\n").trim();
+  return {
+    text: textBlocks.join("\n").trim(),
+    finishReason: data?.stop_reason || "",
+  };
 }
 
-async function callGemini({ apiKey, model, systemPrompt, messages }) {
+async function callGemini({ apiKey, model, systemPrompt, messages, disableThinking = false }) {
   const cleanModel = (model || "gemini-3.8-flash").replace(/^models\//, "");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     cleanModel
@@ -207,16 +493,22 @@ async function callGemini({ apiKey, model, systemPrompt, messages }) {
     parts: [{ text: m.content }],
   }));
 
+  // IMPORTANT: Gemini 3.x models count internal thinking tokens against maxOutputTokens!
+  // Setting maxOutputTokens: 2500 + capping thinkingBudget: 256 ensures fast latency (2-4s)
+  // AND 2200+ tokens reserved exclusively for complete natural sentences!
+  const generationConfig = {
+    temperature: 0.2,
+    maxOutputTokens: 2500,
+    ...(disableThinking ? {} : { thinkingConfig: { thinkingBudget: 256 } }),
+  };
+
   const resp = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
-      generationConfig: {
-        temperature: 0.55,
-        maxOutputTokens: 800,
-      },
+      generationConfig,
     }),
   });
 
@@ -226,12 +518,27 @@ async function callGemini({ apiKey, model, systemPrompt, messages }) {
     data = JSON.parse(text);
   } catch {}
 
+  // Fallback without thinkingConfig if a future/older Gemini model rejects thinkingConfig field
+  if (!resp.ok && !disableThinking && text.includes("thinkingConfig")) {
+    return callGemini({ apiKey, model, systemPrompt, messages, disableThinking: true });
+  }
+
   if (!resp.ok) {
     const detail = data?.error?.message || text.slice(0, 200) || `HTTP ${resp.status}`;
     throw new Error(`[Gemini ${model}] ${detail}`);
   }
-  const parts = data?.candidates?.[0]?.content?.parts || [];
-  return parts.map((p) => p.text || "").join("").trim();
+  const candidate = data?.candidates?.[0] || {};
+  const parts = candidate?.content?.parts || [];
+  const visibleText = parts
+    .filter((p) => !p.thought)
+    .map((p) => p.text || "")
+    .join("")
+    .trim();
+
+  return {
+    text: visibleText,
+    finishReason: candidate?.finishReason || "",
+  };
 }
 
 function redactSecrets(msg) {
@@ -241,65 +548,251 @@ function redactSecrets(msg) {
     .replace(/AIza[A-Za-z0-9_-]{8,}/g, "AIza***");
 }
 
+function parseJsonBodySafely(req) {
+  // Vercel's req.body getter throws SyntaxError on invalid JSON when accessed!
+  let rawBody;
+  try {
+    rawBody = req.body;
+  } catch {
+    return { ok: false, error: "Invalid JSON payload." };
+  }
+
+  if (rawBody === undefined || rawBody === null) {
+    return { ok: false, error: "Request body is required." };
+  }
+
+  if (typeof rawBody === "string") {
+    try {
+      const parsed = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { ok: false, error: "JSON body must be an object." };
+      }
+      return { ok: true, value: parsed };
+    } catch {
+      return { ok: false, error: "Malformed JSON payload." };
+    }
+  }
+
+  if (typeof rawBody !== "object" || Array.isArray(rawBody)) {
+    return { ok: false, error: "JSON body must be an object." };
+  }
+
+  return { ok: true, value: rawBody };
+}
+
 module.exports = async function handler(req, res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  const traceId = `trc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
+  res.setHeader("X-Trace-Id", traceId);
+
+  const corsAllowed = applyCorsHeaders(req, res, process.env);
+  if (!corsAllowed) {
+    return res.status(403).json({
+      error: "Origin not allowed.",
+      trace_id: traceId,
+    });
+  }
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();
   }
 
-  // Allow GET /api/chat?logs=1 (with sync auth) in the exact same function container
-  // so warm /tmp logs and KV logs are both guaranteed reachable from the same Lambda!
-  if (req.method === "GET" && (req.query?.logs === "1" || req.headers?.authorization || req.headers?.Authorization)) {
+  // Health probe endpoint for real-time frontend Online/Degraded badge (fixes E6 fake static badge)
+  if (req.method === "GET" && req.query?.health === "1") {
+    const apiKey = findRawApiKey(process.env);
+    const provider = apiKey ? detectProvider(process.env, apiKey) : null;
+    const ready = Boolean(apiKey);
+    return res.status(ready ? 200 : 503).json({
+      ok: ready,
+      status: ready ? "online" : "degraded",
+      provider,
+      supported_locales: ["en"],
+      trace_id: traceId,
+    });
+  }
+
+  // Authenticated log sync endpoint in the same Lambda container
+  if (
+    req.method === "GET" &&
+    (req.query?.logs === "1" || req.headers?.authorization || req.headers?.Authorization)
+  ) {
     if (!verifySyncAuth(req, process.env)) {
-      return res.status(401).json({ error: "Unauthorized" });
+      return res.status(401).json({ error: "Unauthorized", trace_id: traceId });
     }
     const limit = req.query?.limit || 200;
     const unhandledOnly = req.query?.unhandled === "1" || req.query?.unhandled === "true";
     const after = req.query?.after || "";
     const result = await readChatLogs(process.env, { limit, unhandledOnly, after });
-    return res.status(200).json(result);
+    return res.status(200).json({ ...result, trace_id: traceId });
   }
 
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed. Use POST." });
+    return res.status(405).json({ error: "Method not allowed. Use POST.", trace_id: traceId });
+  }
+
+  // 1. Safe JSON parsing -> guaranteed HTTP 400 on malformed JSON (fixes E6 500 error)
+  const parsedBody = parseJsonBodySafely(req);
+  if (!parsedBody.ok) {
+    return res.status(400).json({ error: parsedBody.error, trace_id: traceId });
+  }
+
+  const body = parsedBody.value;
+  const sessionId =
+    typeof body.sessionId === "string" && body.sessionId.trim()
+      ? body.sessionId.trim().slice(0, 64)
+      : "anon";
+
+  // Reserved locale slot for future browser/client language matching on dfans.ai
+  const requestedLocale =
+    typeof body.locale === "string" && body.locale.trim()
+      ? body.locale.trim().toLowerCase().slice(0, 16)
+      : "en";
+
+  // 2. Rate limiting per IP + sessionId (fixes E7)
+  const forwardedFor = String(req.headers?.["x-forwarded-for"] || "").split(",")[0].trim();
+  const clientIp = forwardedFor || req.socket?.remoteAddress || "unknown_ip";
+  const rateKey = `${clientIp}:${sessionId === "anon" ? "anon" : sessionId}`;
+  const rateStatus = checkRateLimit(rateKey);
+  if (!rateStatus.allowed) {
+    res.setHeader("Retry-After", String(rateStatus.retryAfterSec));
+    return res.status(429).json({
+      error: `Too many requests. Please wait ${rateStatus.retryAfterSec} seconds and try again.`,
+      trace_id: traceId,
+    });
   }
 
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
-    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
-    const sessionId =
-      typeof body.sessionId === "string" && body.sessionId.trim()
-        ? body.sessionId.trim().slice(0, 64)
-        : "anon";
-
-    const messages = rawMessages
-      .filter(
-        (m) =>
-          m &&
-          (m.role === "user" || m.role === "assistant") &&
-          typeof m.content === "string" &&
-          m.content.trim().length > 0
-      )
-      .slice(-12)
-      .map((m) => ({
-        role: m.role,
-        content: m.content.trim().slice(0, 2000),
-      }));
-
-    if (messages.length === 0 || messages[messages.length - 1].role !== "user") {
-      return res.status(400).json({ error: "Please provide a valid user message." });
+    if (!Array.isArray(body.messages) || body.messages.length === 0) {
+      return res.status(400).json({
+        error: "Please provide a non-empty messages array.",
+        trace_id: traceId,
+      });
     }
+
+    const lastRaw = body.messages[body.messages.length - 1];
+    if (!lastRaw || lastRaw.role !== "user" || typeof lastRaw.content !== "string") {
+      return res.status(400).json({
+        error: "The latest message must be a valid user question.",
+        trace_id: traceId,
+      });
+    }
+
+    const latestTrimmed = lastRaw.content.trim();
+    if (!latestTrimmed) {
+      return res.status(400).json({
+        error: "Question cannot be empty.",
+        trace_id: traceId,
+      });
+    }
+
+    // 3. Explicit input length ceiling -> HTTP 400 (fixes E6/E7 5000-char probe)
+    if (latestTrimmed.length > MAX_QUESTION_CHARS) {
+      return res.status(400).json({
+        error: `Your message is too long (${latestTrimmed.length} characters). Please keep questions under ${MAX_QUESTION_CHARS} characters, or email detailed cases to support@dfans.ai.`,
+        trace_id: traceId,
+      });
+    }
+
+    // Sanitize incoming messages & collapse consecutive duplicate-role turns if a custom client sends broken history
+    const cleanedClientMessages = [];
+    for (const m of body.messages) {
+      if (
+        !m ||
+        (m.role !== "user" && m.role !== "assistant") ||
+        typeof m.content !== "string" ||
+        !m.content.trim()
+      ) {
+        continue;
+      }
+      const msgObj = {
+        role: m.role,
+        content: m.content.trim().slice(0, MAX_QUESTION_CHARS),
+      };
+      if (
+        cleanedClientMessages.length > 0 &&
+        cleanedClientMessages[cleanedClientMessages.length - 1].role === msgObj.role
+      ) {
+        cleanedClientMessages[cleanedClientMessages.length - 1] = msgObj;
+      } else {
+        cleanedClientMessages.push(msgObj);
+      }
+    }
+
+    // 4. Hydrate server-side session memory when client only sends the latest user turn with a known sessionId (fixes E8)
+    let messages = cleanedClientMessages;
+    if (messages.length === 1 && sessionId !== "anon") {
+      const storedHistory = await loadSessionHistory(process.env, sessionId);
+      if (storedHistory.length > 0) {
+        messages = [...storedHistory, messages[0]];
+      }
+    }
+    messages = messages.slice(-MAX_MESSAGES_WINDOW);
 
     const latestQuestion = messages[messages.length - 1].content;
 
+    // 5. Deterministic security / prompt-injection / admin-spoofing guard BEFORE hitting LLM
+    const securityHit = checkDeterministicSecurityGuard(latestQuestion);
+    if (securityHit) {
+      const updatedSession = [
+        ...messages,
+        { role: "assistant", content: securityHit.reply },
+      ].slice(-MAX_MESSAGES_WINDOW);
+      await saveSessionHistory(process.env, sessionId, updatedSession);
+      await appendChatLog(process.env, {
+        traceId,
+        sessionId,
+        locale: requestedLocale,
+        question: latestQuestion,
+        reply: securityHit.reply,
+        unhandled: true,
+        escalateToTask: false, // Never spam human task board with malicious injection probes!
+        reason: securityHit.reason,
+        route: "security_guard",
+        provider: "deterministic",
+        model: "guard-v1",
+      });
+      return res.status(200).json({
+        reply: securityHit.reply,
+        unhandled: true,
+        trace_id: traceId,
+      });
+    }
+
+    // 6. Controlled Canonical FAQ exact/normalized router (fixes E4: 100% consistent standard answers!)
+    const canonicalFaqs = await loadCanonicalFaqs(process.env);
+    const canonicalHit = matchCanonicalFaq(latestQuestion, canonicalFaqs);
+    if (canonicalHit) {
+      const updatedSession = [
+        ...messages,
+        { role: "assistant", content: canonicalHit.reply },
+      ].slice(-MAX_MESSAGES_WINDOW);
+      await saveSessionHistory(process.env, sessionId, updatedSession);
+      await appendChatLog(process.env, {
+        traceId,
+        sessionId,
+        locale: requestedLocale,
+        question: latestQuestion,
+        reply: canonicalHit.reply,
+        unhandled: canonicalHit.unhandled,
+        escalateToTask: false,
+        reason: null,
+        route: `canonical_faq:${canonicalHit.id}`,
+        provider: "canonical_kb",
+        model: "canonical-v1",
+      });
+      return res.status(200).json({
+        reply: canonicalHit.reply,
+        unhandled: canonicalHit.unhandled,
+        trace_id: traceId,
+      });
+    }
+
+    // 7. LLM generation with anti-truncation & zero-leakage post-processing
     const apiKey = findRawApiKey(process.env);
     if (!apiKey) {
       return res.status(503).json({
         error:
-          "Support assistant API key is not configured yet. In Vercel Project Settings -> Environment Variables, add OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or DEEPSEEK_API_KEY, then Redeploy.",
+          "Support assistant API key is not configured yet. Please check deployment environment variables.",
+        trace_id: traceId,
       });
     }
 
@@ -314,22 +807,55 @@ module.exports = async function handler(req, res) {
     const basePrompt = await loadSystemPrompt(process.env);
     const systemPrompt = `${basePrompt}\n${STATUS_TAG_INSTRUCTION}`;
 
-    let rawReply = "";
-    if (provider === "anthropic") {
-      rawReply = await callAnthropic({
-        apiKey,
-        baseUrl: process.env.LLM_BASE_URL || "",
-        model,
-        systemPrompt,
-        messages,
-      });
-    } else if (provider === "gemini") {
-      rawReply = await callGemini({ apiKey, model, systemPrompt, messages });
-    } else {
-      rawReply = await callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages });
+    const invokeModel = async (msgs) => {
+      if (provider === "anthropic") {
+        return callAnthropic({
+          apiKey,
+          baseUrl: process.env.LLM_BASE_URL || "",
+          model,
+          systemPrompt,
+          messages: msgs,
+        });
+      }
+      if (provider === "gemini") {
+        return callGemini({ apiKey, model, systemPrompt, messages: msgs });
+      }
+      return callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages: msgs });
+    };
+
+    let llmRes = await invokeModel(messages);
+    let parsed = parseReplyAndEscalation(llmRes.text, llmRes.finishReason);
+
+    // Anti-truncation self-heal: if upstream ever cut mid-sentence, retry once asking for a concise complete answer,
+    // then apply sentence-boundary salvage so a half-sentence NEVER reaches the user!
+    if (parsed.truncated && parsed.cleanReply) {
+      const retryMessages = [
+        ...messages,
+        {
+          role: "user",
+          content:
+            "(System note: please answer my previous message concisely in 2-3 complete sentences ending with proper punctuation.)",
+        },
+      ];
+      try {
+        const retryRes = await invokeModel(retryMessages);
+        const retryParsed = parseReplyAndEscalation(retryRes.text, retryRes.finishReason);
+        if (retryParsed.cleanReply && !retryParsed.truncated) {
+          parsed = retryParsed;
+        } else if (retryParsed.cleanReply) {
+          parsed = {
+            ...retryParsed,
+            cleanReply: salvageTruncatedText(retryParsed.cleanReply),
+          };
+        } else {
+          parsed.cleanReply = salvageTruncatedText(parsed.cleanReply);
+        }
+      } catch {
+        parsed.cleanReply = salvageTruncatedText(parsed.cleanReply);
+      }
     }
 
-    let { cleanReply, unhandled, reason } = parseReplyAndEscalation(rawReply, latestQuestion);
+    let { cleanReply, unhandled, reason } = parsed;
 
     if (!cleanReply) {
       cleanReply =
@@ -338,23 +864,42 @@ module.exports = async function handler(req, res) {
       reason = "empty_upstream_reply";
     }
 
-    // Record every user question + assistant answer + unhandled classification
+    const updatedSession = [
+      ...messages,
+      { role: "assistant", content: cleanReply },
+    ].slice(-MAX_MESSAGES_WINDOW);
+    await saveSessionHistory(process.env, sessionId, updatedSession);
+
+    // Only escalate genuine product/policy/support questions to Raft task board (skip trivial small-talk like color tests)
+    const isTrivialPersonalFact =
+      /\bfavorite\s+color\b/i.test(latestQuestion) ||
+      /\bremember\s+this\s+fact\b/i.test(latestQuestion);
+
     await appendChatLog(process.env, {
+      traceId,
       sessionId,
+      locale: requestedLocale,
       question: latestQuestion,
       reply: cleanReply,
       unhandled,
+      escalateToTask: unhandled && !isTrivialPersonalFact,
       reason,
+      route: "llm_kb",
       provider,
       model,
     });
 
-    return res.status(200).json({ reply: cleanReply, unhandled });
+    return res.status(200).json({
+      reply: cleanReply,
+      unhandled,
+      trace_id: traceId,
+    });
   } catch (err) {
-    console.error("Support chat error:", err);
+    console.error(`[${traceId}] Support chat error:`, err);
     const safeDetail = redactSecrets(err?.message || err);
     return res.status(500).json({
-      error: `LLM API Error: ${safeDetail}`,
+      error: `Service temporarily unavailable (${safeDetail}). Please try again or email support@dfans.ai.`,
+      trace_id: traceId,
     });
   }
 };

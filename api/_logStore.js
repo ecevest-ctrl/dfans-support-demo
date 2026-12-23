@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 
 const LOCAL_LOG_FILE = path.join("/tmp", "dfans-chat-logs.jsonl");
+const LOCAL_SESSION_FILE = path.join("/tmp", "dfans-sessions.json");
 const DEFAULT_CHANNEL_TOKEN = "9875d33fd1a837819a9434bf815ffcb0064e4a2494fe397e";
 
 function normalizeLogUrl(rawUrl) {
@@ -23,6 +24,13 @@ function verifySyncAuth(req, env) {
   const provided = bearer || queryKey;
   if (!provided || provided.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+}
+
+function hasKvConfig(env) {
+  return Boolean(
+    (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL) &&
+      (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN)
+  );
 }
 
 async function upstashCommand(env, args) {
@@ -48,15 +56,94 @@ async function upstashCommand(env, args) {
   return data?.result;
 }
 
+// --- Server-side session history store (fixes E8 stateless memory gap) ---
+const memorySessionCache = new Map();
+
+function readLocalSessionsMap() {
+  try {
+    if (fs.existsSync(LOCAL_SESSION_FILE)) {
+      return JSON.parse(fs.readFileSync(LOCAL_SESSION_FILE, "utf8")) || {};
+    }
+  } catch {}
+  return {};
+}
+
+function writeLocalSessionsMap(mapObj) {
+  try {
+    // Keep at most 300 recent sessions in /tmp
+    const entries = Object.entries(mapObj);
+    const trimmed = entries.slice(-300);
+    fs.writeFileSync(LOCAL_SESSION_FILE, JSON.stringify(Object.fromEntries(trimmed)), "utf8");
+  } catch {}
+}
+
+async function loadSessionHistory(env, sessionId) {
+  if (!sessionId || sessionId === "anon") return [];
+  try {
+    if (hasKvConfig(env)) {
+      const raw = await upstashCommand(env, ["GET", `dfans:sess:${sessionId}`]);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
+  } catch (err) {
+    console.error("KV session read warning:", err?.message || err);
+  }
+
+  if (memorySessionCache.has(sessionId)) {
+    return memorySessionCache.get(sessionId) || [];
+  }
+  const diskMap = readLocalSessionsMap();
+  if (Array.isArray(diskMap[sessionId])) {
+    memorySessionCache.set(sessionId, diskMap[sessionId]);
+    return diskMap[sessionId];
+  }
+  return [];
+}
+
+async function saveSessionHistory(env, sessionId, messages) {
+  if (!sessionId || sessionId === "anon") return;
+  const trimmed = messages.slice(-10);
+  memorySessionCache.set(sessionId, trimmed);
+  if (memorySessionCache.size > 300) {
+    const firstKey = memorySessionCache.keys().next().value;
+    memorySessionCache.delete(firstKey);
+  }
+
+  const diskMap = readLocalSessionsMap();
+  diskMap[sessionId] = trimmed;
+  writeLocalSessionsMap(diskMap);
+
+  try {
+    if (hasKvConfig(env)) {
+      // Expire after 24 hours (86400s)
+      await upstashCommand(env, [
+        "SET",
+        `dfans:sess:${sessionId}`,
+        JSON.stringify(trimmed),
+        "EX",
+        "86400",
+      ]);
+    }
+  } catch (err) {
+    console.error("KV session write warning:", err?.message || err);
+  }
+}
+
 async function appendChatLog(env, entry) {
   const record = {
     id: entry.id || `log_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+    traceId: entry.traceId || `trc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
     timestamp: entry.timestamp || new Date().toISOString(),
     sessionId: entry.sessionId || "anon",
+    locale: entry.locale || "en",
     question: entry.question,
     reply: entry.reply,
     unhandled: Boolean(entry.unhandled),
+    escalateToTask: entry.escalateToTask !== undefined ? Boolean(entry.escalateToTask) : Boolean(entry.unhandled),
     reason: entry.reason || null,
+    route: entry.route || "llm",
     provider: entry.provider || null,
     model: entry.model || null,
   };
@@ -65,11 +152,7 @@ async function appendChatLog(env, entry) {
 
   // 1. Optional persistent Upstash Redis / Vercel KV list (keeps last 2000 entries)
   try {
-    const hasKv = Boolean(
-      (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL) &&
-        (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN)
-    );
-    if (hasKv) {
+    if (hasKvConfig(env)) {
       await upstashCommand(env, ["RPUSH", "dfans:support:logs", line]);
       await upstashCommand(env, ["LTRIM", "dfans:support:logs", "-2000", "-1"]);
     }
@@ -108,11 +191,7 @@ async function appendChatLog(env, entry) {
 async function readChatLogs(env, { limit = 200, unhandledOnly = false, after = "" } = {}) {
   const cappedLimit = Math.min(Math.max(Number(limit) || 200, 1), 1000);
   let records = [];
-
-  const hasKv = Boolean(
-    (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL) &&
-      (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN)
-  );
+  const hasKv = hasKvConfig(env);
 
   if (hasKv) {
     const rawList =
@@ -162,4 +241,6 @@ module.exports = {
   appendChatLog,
   readChatLogs,
   verifySyncAuth,
+  loadSessionHistory,
+  saveSessionHistory,
 };
