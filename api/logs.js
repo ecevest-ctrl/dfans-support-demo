@@ -6,7 +6,10 @@ module.exports = async function handler(req, res) {
   res.setHeader("X-Trace-Id", traceId);
   res.setHeader("Access-Control-Allow-Origin", "https://dfans-support-demo.vercel.app");
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, X-Sync-Timestamp, X-Sync-Signature"
+  );
 
   if (req.method === "OPTIONS") {
     return res.status(200).end();

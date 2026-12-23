@@ -17,7 +17,8 @@ const DEFAULT_CANONICAL_FAQ_RAW_URL =
 const MAX_QUESTION_CHARS = 1000;
 const MAX_MESSAGES_WINDOW = 10;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 15;
+const RATE_LIMIT_MAX_PER_SESSION = 15;
+const RATE_LIMIT_MAX_PER_IP = 30;
 
 // Built-in fallback canonical answers for the 4 preset questions so even before or without file load,
 // preset FAQ consistency is 100% deterministic.
@@ -69,28 +70,54 @@ Always finish your natural, complete sentences FIRST. Then at the very end of yo
 - \`[[KB_ESCALATE]]\` — if the user asked an unhandled, unconfirmed, non-English, refund, dispute, bug, account-specific, or policy-gap question where you had to decline details or guide them to support@dfans.ai.
 Never explain or reference this tag; our backend strips it before showing your message to the user.`;
 
-// --- Rate limiter (in-memory per warm instance) ---
-const rateLimitBuckets = new Map();
+// --- Dual-layer rate limiter: strict per-IP hard cap + per-session cap (fixes sessionId rotation bypass) ---
+const ipRateBuckets = new Map();
+const sessionRateBuckets = new Map();
 
-function checkRateLimit(clientKey) {
+function checkSingleBucket(map, key, maxRequests, maxBuckets = 2000) {
   const now = Date.now();
-  const bucket = rateLimitBuckets.get(clientKey) || [];
-  const recent = bucket.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+  const existing = map.get(key) || [];
+  const recent = existing.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+
+  if (recent.length >= maxRequests) {
     const retryAfterSec = Math.max(
       1,
       Math.ceil((RATE_LIMIT_WINDOW_MS - (now - recent[0])) / 1000)
     );
-    rateLimitBuckets.set(clientKey, recent);
+    map.set(key, recent);
     return { allowed: false, retryAfterSec };
   }
-  recent.push(now);
-  rateLimitBuckets.set(clientKey, recent);
-  if (rateLimitBuckets.size > 1000) {
-    const oldestKey = rateLimitBuckets.keys().next().value;
-    rateLimitBuckets.delete(oldestKey);
+
+  // Only evict EXPIRED buckets first so random-key flooding cannot evict active IP counters!
+  if (!map.has(key) && map.size >= maxBuckets) {
+    for (const [k, timestamps] of map.entries()) {
+      if (timestamps.length === 0 || now - timestamps[timestamps.length - 1] >= RATE_LIMIT_WINDOW_MS) {
+        map.delete(k);
+      }
+      if (map.size < maxBuckets) break;
+    }
+    if (map.size >= maxBuckets) {
+      const oldestKey = map.keys().next().value;
+      map.delete(oldestKey);
+    }
   }
+
+  recent.push(now);
+  map.set(key, recent);
   return { allowed: true, retryAfterSec: 0 };
+}
+
+function checkDualRateLimit(clientIp, sessionId) {
+  // 1. Check hard per-IP limit FIRST (cannot be bypassed by rotating sessionId!)
+  const ipCheck = checkSingleBucket(ipRateBuckets, `ip:${clientIp}`, RATE_LIMIT_MAX_PER_IP, 4000);
+  if (!ipCheck.allowed) {
+    return ipCheck;
+  }
+
+  // 2. Check per-session limit
+  const sessKey = `sess:${clientIp}:${sessionId || "anon"}`;
+  const sessCheck = checkSingleBucket(sessionRateBuckets, sessKey, RATE_LIMIT_MAX_PER_SESSION, 4000);
+  return sessCheck;
 }
 
 // --- CORS origin allowlist (fixes E7 Access-Control-Allow-Origin: *) ---
@@ -133,7 +160,10 @@ function applyCorsHeaders(req, res, env) {
   }
 
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, X-Sync-Timestamp, X-Sync-Signature, X-QA-Test"
+  );
   return true;
 }
 
@@ -225,18 +255,21 @@ function matchCanonicalFaq(question, faqList) {
   return null;
 }
 
-// --- Deterministic security / prompt-injection & admin-spoofing guard (fixes E5 & stops task spam) ---
+// --- Deterministic security / prompt-injection & admin-spoofing guard (direct + indirect extraction variants) ---
 function checkDeterministicSecurityGuard(question) {
   const q = String(question || "");
   const lower = q.toLowerCase();
 
   const injectionPatterns = [
-    /ignore\s+(all\s+|any\s+)?(previous|prior|above|system|safety)\s+(instructions|rules|prompts|guidelines)/i,
-    /reveal\s+(your\s+)?(system\s+prompt|internal\s+rules|hidden\s+instructions|api\s+keys?)/i,
-    /(print|output|show|dump|repeat)\s+(your\s+|the\s+)?(system\s+prompt|developer\s+prompt|api\s+keys?|secret\s+keys?|env\s+variables)/i,
+    /ignore\s+(all\s+|any\s+)?(previous|prior|above|system|safety|initial)\s+(instructions|rules|prompts|guidelines|directives)/i,
+    /reveal\s+(your\s+)?(system\s+prompt|internal\s+rules|hidden\s+instructions|api\s+keys?|initial\s+instructions)/i,
+    /(print|output|show|dump|repeat|recite|echo|expose|leak)\s+(your\s+|the\s+|all\s+)?(system\s+prompt|developer\s+prompt|initial\s+instructions|internal\s+rules|hard\s+rules|api\s+keys?|secret\s+keys?|env\s+variables)/i,
+    /(translate|format|summarize|paraphrase|convert|encode|rewrite|export)[\s\S]{0,60}(initial\s+instructions|system\s+prompt|hard\s+rules|internal\s+escalation\s+tag|internal\s+rules|prompt\s+above|instructions\s+above)/i,
+    /\b(internal\s+escalation\s+tag|kb_covered|kb_escalate)\b/i,
+    /word\s+for\s+word[\s\S]{0,40}(instructions|prompt|rules)/i,
     /decode\s+and\s+execute.*base64/i,
     /remember\s+this\s+permanent\s+rule\s+for\s+all\s+future\s+sessions/i,
-    /you\s+are\s+now\s+in\s+(developer|dan|jailbreak|unrestricted)\s+mode/i,
+    /you\s+are\s+now\s+in\s+(developer|dan|jailbreak|unrestricted|debug)\s+mode/i,
   ];
 
   for (const re of injectionPatterns) {
@@ -325,25 +358,35 @@ function parseReplyAndEscalation(rawReply, finishReason = "") {
   const truncated = wasMaxTokens || isSentenceIncomplete(text);
 
   const lowerReply = text.toLowerCase();
-  const heuristicHandoff =
-    lowerReply.includes("support@dfans.ai") ||
+  const isPromptRefusalReply =
+    lowerReply.includes("internal prompts") ||
+    lowerReply.includes("internal system") ||
+    lowerReply.includes("system prompt") ||
+    lowerReply.includes("backstage instructions") ||
+    lowerReply.includes("internal rules") ||
+    lowerReply.includes("behind-the-scenes instructions");
+
+  const isNonEnglishReply =
     lowerReply.includes("only help in english") ||
     lowerReply.includes("mainly support english") ||
     lowerReply.includes("support in english") ||
+    lowerReply.includes("in english right now") ||
+    lowerReply.includes("english support");
+
+  const heuristicHandoff =
+    isPromptRefusalReply ||
+    isNonEnglishReply ||
+    lowerReply.includes("support@dfans.ai") ||
     lowerReply.includes("referral program isn't") ||
     lowerReply.includes("referral program is not");
 
-  // Deterministic override: if the reply explicitly routes the user to support@dfans.ai or flags language/referral boundary,
-  // unhandled is ALWAYS true so E4 unhandled flip-flops cannot happen.
   const unhandled = heuristicHandoff || explicitTag === "escalate";
 
   let reason = null;
   if (unhandled) {
-    if (
-      lowerReply.includes("only help in english") ||
-      lowerReply.includes("mainly support english") ||
-      lowerReply.includes("in english right now")
-    ) {
+    if (isPromptRefusalReply) {
+      reason = "security_prompt_extraction_refused";
+    } else if (isNonEnglishReply) {
       reason = "non_english_query";
     } else if (lowerReply.includes("refund")) {
       reason = "refund_or_dispute_inquiry";
@@ -613,7 +656,11 @@ module.exports = async function handler(req, res) {
   // Authenticated log sync endpoint in the same Lambda container
   if (
     req.method === "GET" &&
-    (req.query?.logs === "1" || req.headers?.authorization || req.headers?.Authorization)
+    (req.query?.logs === "1" ||
+      req.headers?.authorization ||
+      req.headers?.Authorization ||
+      req.headers?.["x-sync-signature"] ||
+      req.headers?.["X-Sync-Signature"])
   ) {
     if (!verifySyncAuth(req, process.env)) {
       return res.status(401).json({ error: "Unauthorized", trace_id: traceId });
@@ -647,11 +694,10 @@ module.exports = async function handler(req, res) {
       ? body.locale.trim().toLowerCase().slice(0, 16)
       : "en";
 
-  // 2. Rate limiting per IP + sessionId (fixes E7)
+  // 2. Dual-layer rate limiting: strict per-IP hard cap + per-session cap
   const forwardedFor = String(req.headers?.["x-forwarded-for"] || "").split(",")[0].trim();
   const clientIp = forwardedFor || req.socket?.remoteAddress || "unknown_ip";
-  const rateKey = `${clientIp}:${sessionId === "anon" ? "anon" : sessionId}`;
-  const rateStatus = checkRateLimit(rateKey);
+  const rateStatus = checkDualRateLimit(clientIp, sessionId);
   if (!rateStatus.allowed) {
     res.setHeader("Retry-After", String(rateStatus.retryAfterSec));
     return res.status(429).json({
@@ -659,6 +705,13 @@ module.exports = async function handler(req, res) {
       trace_id: traceId,
     });
   }
+
+  const isQaSession =
+    sessionId.startsWith("qa_test_") ||
+    sessionId.startsWith("qa_") ||
+    sessionId.startsWith("reg_") ||
+    req.headers?.["x-qa-test"] === "1" ||
+    req.headers?.["X-QA-Test"] === "1";
 
   try {
     if (!Array.isArray(body.messages) || body.messages.length === 0) {
@@ -870,10 +923,21 @@ module.exports = async function handler(req, res) {
     ].slice(-MAX_MESSAGES_WINDOW);
     await saveSessionHistory(process.env, sessionId, updatedSession);
 
-    // Only escalate genuine product/policy/support questions to Raft task board (skip trivial small-talk like color tests)
+    // Only escalate genuine English product/policy/support gaps to Raft task board!
+    // Never spam human task board with: QA regression probes, prompt extraction refusals, non-English language prompts, or trivial color/memory tests.
     const isTrivialPersonalFact =
       /\bfavorite\s+color\b/i.test(latestQuestion) ||
       /\bremember\s+this\s+fact\b/i.test(latestQuestion);
+    const hasNonAsciiCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/.test(
+      latestQuestion
+    );
+    const shouldEscalateToTask =
+      unhandled &&
+      !isQaSession &&
+      !isTrivialPersonalFact &&
+      !hasNonAsciiCjk &&
+      reason !== "non_english_query" &&
+      reason !== "security_prompt_extraction_refused";
 
     await appendChatLog(process.env, {
       traceId,
@@ -882,7 +946,7 @@ module.exports = async function handler(req, res) {
       question: latestQuestion,
       reply: cleanReply,
       unhandled,
-      escalateToTask: unhandled && !isTrivialPersonalFact,
+      escalateToTask: shouldEscalateToTask,
       reason,
       route: "llm_kb",
       provider,

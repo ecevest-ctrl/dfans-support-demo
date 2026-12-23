@@ -4,26 +4,55 @@ const path = require("path");
 
 const LOCAL_LOG_FILE = path.join("/tmp", "dfans-chat-logs.jsonl");
 const LOCAL_SESSION_FILE = path.join("/tmp", "dfans-sessions.json");
-const DEFAULT_CHANNEL_TOKEN = "9875d33fd1a837819a9434bf815ffcb0064e4a2494fe397e";
+
+// Asymmetric Ed25519 PUBLIC key (verify-only; safe to publish, zero secret material in source!).
+// Private key never leaves the authorized ops agent's private mode-0600 keystore.
+const OPS_WATCHER_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAbFIlZe0VSng43YHkkP1tFg7Q9HenB6HW1WCwgJOpeXk=
+-----END PUBLIC KEY-----`;
+
+const SIGNATURE_MAX_SKEW_MS = 2 * 60 * 1000; // 2-minute anti-replay window
 
 function normalizeLogUrl(rawUrl) {
   if (!rawUrl) return "";
   return rawUrl.trim().replace(/\/+$/, "");
 }
 
-function getSyncKey(env) {
-  return (env.LOG_SYNC_KEY || DEFAULT_CHANNEL_TOKEN).trim();
+function verifyEd25519Request(req) {
+  const tsHeader = req.headers?.["x-sync-timestamp"] || req.headers?.["X-Sync-Timestamp"] || "";
+  const sigHeader = req.headers?.["x-sync-signature"] || req.headers?.["X-Sync-Signature"] || "";
+  if (!tsHeader || !sigHeader) return false;
+
+  const tsNum = Number(tsHeader);
+  if (!Number.isFinite(tsNum)) return false;
+  if (Math.abs(Date.now() - tsNum) > SIGNATURE_MAX_SKEW_MS) return false;
+
+  try {
+    const payload = Buffer.from(`dfans-logs-sync:${tsHeader}`);
+    const sigBuf = Buffer.from(String(sigHeader), "base64url");
+    return crypto.verify(null, payload, OPS_WATCHER_PUBLIC_KEY_PEM, sigBuf);
+  } catch {
+    return false;
+  }
 }
 
 function verifySyncAuth(req, env) {
-  const expected = getSyncKey(env);
-  if (!expected) return false;
-  const authHeader = req.headers?.authorization || req.headers?.Authorization || "";
-  const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  const queryKey = req.query?.key || "";
-  const provided = bearer || queryKey;
-  if (!provided || provided.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected));
+  // 1. Optional explicit server-side secret env var (never hardcoded in source; fail-closed if unset)
+  const envSecret = (env.LOG_SYNC_KEY || "").trim();
+  if (envSecret) {
+    const authHeader = req.headers?.authorization || req.headers?.Authorization || "";
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const queryKey = req.query?.key || "";
+    const provided = bearer || queryKey;
+    if (provided && provided.length === envSecret.length) {
+      if (crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(envSecret))) {
+        return true;
+      }
+    }
+  }
+
+  // 2. Cryptographic Ed25519 signature verification (timestamped anti-replay, zero shared secret in repo)
+  return verifyEd25519Request(req);
 }
 
 function hasKvConfig(env) {
@@ -56,7 +85,7 @@ async function upstashCommand(env, args) {
   return data?.result;
 }
 
-// --- Server-side session history store (fixes E8 stateless memory gap) ---
+// --- Server-side session history store ---
 const memorySessionCache = new Map();
 
 function readLocalSessionsMap() {
@@ -70,7 +99,6 @@ function readLocalSessionsMap() {
 
 function writeLocalSessionsMap(mapObj) {
   try {
-    // Keep at most 300 recent sessions in /tmp
     const entries = Object.entries(mapObj);
     const trimmed = entries.slice(-300);
     fs.writeFileSync(LOCAL_SESSION_FILE, JSON.stringify(Object.fromEntries(trimmed)), "utf8");
@@ -117,7 +145,6 @@ async function saveSessionHistory(env, sessionId, messages) {
 
   try {
     if (hasKvConfig(env)) {
-      // Expire after 24 hours (86400s)
       await upstashCommand(env, [
         "SET",
         `dfans:sess:${sessionId}`,
@@ -134,14 +161,16 @@ async function saveSessionHistory(env, sessionId, messages) {
 async function appendChatLog(env, entry) {
   const record = {
     id: entry.id || `log_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
-    traceId: entry.traceId || `trc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
+    traceId:
+      entry.traceId || `trc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
     timestamp: entry.timestamp || new Date().toISOString(),
     sessionId: entry.sessionId || "anon",
     locale: entry.locale || "en",
     question: entry.question,
     reply: entry.reply,
     unhandled: Boolean(entry.unhandled),
-    escalateToTask: entry.escalateToTask !== undefined ? Boolean(entry.escalateToTask) : Boolean(entry.unhandled),
+    escalateToTask:
+      entry.escalateToTask !== undefined ? Boolean(entry.escalateToTask) : Boolean(entry.unhandled),
     reason: entry.reason || null,
     route: entry.route || "llm",
     provider: entry.provider || null,
@@ -150,7 +179,6 @@ async function appendChatLog(env, entry) {
 
   const line = JSON.stringify(record);
 
-  // 1. Optional persistent Upstash Redis / Vercel KV list (keeps last 2000 entries)
   try {
     if (hasKvConfig(env)) {
       await upstashCommand(env, ["RPUSH", "dfans:support:logs", line]);
@@ -160,7 +188,6 @@ async function appendChatLog(env, entry) {
     console.error("KV log write warning:", err?.message || err);
   }
 
-  // 2. Optional external webhook forwarding
   if (env.LOG_WEBHOOK_URL) {
     try {
       await fetch(env.LOG_WEBHOOK_URL.trim(), {
@@ -178,7 +205,6 @@ async function appendChatLog(env, entry) {
     }
   }
 
-  // 3. Always append to local /tmp JSONL buffer for zero-config polling
   try {
     fs.appendFileSync(LOCAL_LOG_FILE, line + "\n", "utf8");
   } catch (err) {
