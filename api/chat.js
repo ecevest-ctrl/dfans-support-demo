@@ -62,6 +62,13 @@ const BUILTIN_CANONICAL_FAQS = [
   },
 ];
 
+const EMAIL_CHANNEL_OVERRIDE = `
+
+## Email Reply Channel Context (HIGHEST PRIORITY OVERRIDE FOR THIS REQUEST)
+You are writing the body of an official email reply FROM **support@dfans.ai** directly to a user who ALREADY emailed support@dfans.ai!
+1. **NEVER tell the user to "email support@dfans.ai" or "reach out to support@dfans.ai"** — they are already emailing support@dfans.ai right now! Instead, for account-specific, payout, refund, KYC, or unconfirmed issues, warmly acknowledge that **we've received their email**, let them know our team is checking on it, and ask them to **reply directly to this email** with any needed details (like their registered dFans account email, order ID, or transaction hash) if they haven't included them yet — then append \`[[KB_ESCALATE]]\` at the very end.
+2. **Plain text email body only**: Do NOT use Markdown bold asterisks (\`**\`), code backticks, or bullet symbols that look raw in plain-text email. Do NOT include a greeting line ("Hi there,") or a sign-off ("Best regards, ...") because our email wrapper adds the greeting and signature automatically.`;
+
 const STATUS_TAG_INSTRUCTION = `
 
 ## Internal Escalation Tag (System Processing — Never Mention to User)
@@ -693,6 +700,7 @@ module.exports = async function handler(req, res) {
     typeof body.locale === "string" && body.locale.trim()
       ? body.locale.trim().toLowerCase().slice(0, 16)
       : "en";
+  const replyChannel = body.channel === "email" ? "email" : "web";
 
   // 2. Dual-layer rate limiting: strict per-IP hard cap + per-session cap
   const forwardedFor = String(req.headers?.["x-forwarded-for"] || "").split(",")[0].trim();
@@ -858,7 +866,8 @@ module.exports = async function handler(req, res) {
     ).trim();
 
     const basePrompt = await loadSystemPrompt(process.env);
-    const systemPrompt = `${basePrompt}\n${STATUS_TAG_INSTRUCTION}`;
+    const channelPrompt = replyChannel === "email" ? EMAIL_CHANNEL_OVERRIDE : "";
+    const systemPrompt = `${basePrompt}\n${channelPrompt}\n${STATUS_TAG_INSTRUCTION}`;
 
     const invokeModel = async (msgs) => {
       if (provider === "anthropic") {
