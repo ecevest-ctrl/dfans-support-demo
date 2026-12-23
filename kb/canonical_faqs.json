@@ -1,0 +1,96 @@
+{
+  "version": "v4",
+  "locale": "en",
+  "faqs": [
+    {
+      "id": "what_is_dfans",
+      "questions": [
+        "what is dfans",
+        "what is dfans and how does it work",
+        "tell me about dfans",
+        "how does dfans work"
+      ],
+      "reply": "dFans is a creator platform equipping you with an AI business analyst to grow and monetize your fanbase. Your page works like a private storefront (only accessible through the link you share), where you keep 80% of what you earn across monthly subscriptions, Collections, Pay-Per-View messages, and optional AI-assisted chatting — backed by our built-in AI Business Radar for daily pricing and conversion insights."
+    },
+    {
+      "id": "profit",
+      "questions": [
+        "how do i monetize my content here",
+        "what monetization options are there",
+        "what monetization options does dfans offer",
+        "how can i make money on dfans"
+      ],
+      "reply": "You have a few flexible ways to earn all in one place — monthly Subscriptions, curated Collections, Pay-Per-View (PPV) messages, and optional AI-assisted chatting. You keep 80% of everything you earn (with prices ranging from $5 to $200 USD), and our built-in AI Business Radar surfaces practical daily insights so you can price smarter and convert more of your fans."
+    },
+    {
+      "id": "traffic",
+      "questions": [
+        "how do i get more eyes on my profile",
+        "how do i get more fans to my page",
+        "how do i promote my dfans page",
+        "is there a discovery feed on dfans"
+      ],
+      "reply": "Think of dFans as your own private storefront rather than a public social feed — we don't list or expose creator pages publicly. The best way to drive traffic is to drop your personal dFans link (https://dfans.ai/{username}) in your social bios on Instagram, X, TikTok, or YouTube, and post free teaser content there to guide your audience over."
+    },
+    {
+      "id": "policy",
+      "questions": [
+        "can i monetize ai generated images or videos",
+        "can i monetize ai-generated images or videos",
+        "is ai content allowed on dfans",
+        "can i post ai generated content"
+      ],
+      "reply": "Yes, definitely — dFans welcomes AI-native creators right alongside traditional creators! Every creator does need to complete strict KYC verification before publishing or earning, though, and we enforce zero tolerance for deepfakes, child exploitation material (CSAM), and unauthorized or copyrighted content."
+    },
+    {
+      "id": "payouts",
+      "questions": [
+        "how do i withdraw my earnings and what are the processing times",
+        "how do i get paid",
+        "when will i receive my payout",
+        "what payment methods are used for payouts",
+        "what is dfans payout cycle"
+      ],
+      "reply": "You can withdraw your earnings in either fiat currency or USDT — just pick whichever works best for you on your payout page (converting fiat earnings to USDT is free, with only a 1% network fee, minimum 1 USDT). Processing times depend on the settlement schedules of our third-party payment partners and banks, and the moment funds settle with us, we release your payout right away."
+    },
+    {
+      "id": "revenue_split",
+      "questions": [
+        "what is the creator revenue split on dfans",
+        "how much do i earn",
+        "how much cut does dfans take",
+        "what percentage do creators keep"
+      ],
+      "reply": "You keep 80% of everything you earn on dFans, with a 20% platform fee. That 80/20 split applies across your subscriptions, Collections, tips, and Pay-Per-View messages."
+    },
+    {
+      "id": "kyc_requirement",
+      "questions": [
+        "is dfans kyc free",
+        "is dfans kyc-free",
+        "do i need kyc on dfans",
+        "do fans need kyc"
+      ],
+      "reply": "For creators, KYC verification is mandatory before publishing, earning, or withdrawing so we can keep the platform safe and compliant for everyone. If you're joining as a fan, though, you don't need KYC at all — even if you request a refund."
+    },
+    {
+      "id": "login_method",
+      "questions": [
+        "why cant i log in with a password",
+        "why can't i log in with a password",
+        "how do i set up 2fa",
+        "how do i sign up or log in"
+      ],
+      "reply": "We keep sign-in simple with email verification codes — there's no password to remember and no separate 2FA setup needed. Just enter your email, pop in the code we send you, and if it's your first time, your account is created automatically."
+    },
+    {
+      "id": "price_limits",
+      "questions": [
+        "what can i charge",
+        "what are the price limits",
+        "minimum and maximum price on dfans"
+      ],
+      "reply": "You can price your monthly subscriptions, Pay-Per-View messages, and tips anywhere from $5 to $200 USD."
+    }
+  ]
+}
