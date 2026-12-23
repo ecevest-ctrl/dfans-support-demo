@@ -97,13 +97,26 @@
       padding: 5px 10px;
       border-radius: 999px;
       border: 1px solid rgba(52, 211, 153, 0.25);
+      transition: all 0.2s ease;
+    }
+
+    .status-badge.checking {
+      color: #9ca3af;
+      background: rgba(156, 163, 175, 0.1);
+      border-color: rgba(156, 163, 175, 0.25);
+    }
+
+    .status-badge.degraded {
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.1);
+      border-color: rgba(251, 191, 36, 0.3);
     }
 
     .status-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #34d399;
+      background: currentColor;
     }
 
     .messages {
@@ -158,6 +171,46 @@
       color: var(--text);
       border: 1px solid var(--panel-border);
       border-bottom-left-radius: 4px;
+    }
+
+    .msg-row.assistant.error .bubble {
+      border-color: rgba(248, 113, 113, 0.45);
+      background: rgba(127, 29, 29, 0.22);
+    }
+
+    .handoff-actions {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .handoff-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      background: rgba(99, 102, 241, 0.16);
+      color: #c7d2fe;
+      border: 1px solid rgba(99, 102, 241, 0.4);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .handoff-btn:hover {
+      background: rgba(99, 102, 241, 0.28);
+      color: #fff;
+    }
+
+    .trace-tag {
+      font-size: 10px;
+      color: #6b7280;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
     /* Collapsible Quick Questions Drawer above input */
@@ -276,12 +329,18 @@
       color: #e5e7eb;
     }
 
-    .input-area {
-      padding: 14px 18px;
+    .input-wrapper {
       border-top: 1px solid var(--panel-border);
+      background: rgba(15, 18, 27, 0.95);
+      padding: 12px 18px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .input-area {
       display: flex;
       gap: 10px;
-      background: rgba(15, 18, 27, 0.95);
     }
 
     .input-area textarea {
@@ -302,6 +361,15 @@
 
     .input-area textarea:focus {
       border-color: var(--accent);
+    }
+
+    .input-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 2px;
     }
 
     .send-btn {
@@ -345,19 +413,19 @@
         <div class="logo">dF</div>
         <div class="brand-info">
           <h1>dFans Official Support</h1>
-          <p>Creator &amp; Fan Help Center</p>
+          <p>Creator &amp; Fan Help Center · English Support</p>
         </div>
       </div>
-      <div class="status-badge">
+      <div id="statusBadge" class="status-badge checking" title="Checking service health...">
         <span class="status-dot"></span>
-        Online
+        <span id="statusText">Checking...</span>
       </div>
     </header>
 
     <main id="messages" class="messages">
       <div class="msg-row assistant">
         <span class="sender-label">dFans Official</span>
-        <div class="bubble">Hi! I'm the official dFans support assistant. Pick a common question below or type anything you'd like to know about creator monetization, traffic, AI content rules, or payouts.</div>
+        <div class="bubble">Hi! I'm part of the dFans support team. Pick a common question below or ask me anything in English about creator monetization, traffic, AI content rules, or payouts.</div>
       </div>
     </main>
 
@@ -396,10 +464,22 @@
       </div>
     </section>
 
-    <form id="chatForm" class="input-area">
-      <textarea id="userInput" placeholder="Ask a question in English..." rows="1" required></textarea>
-      <button id="sendBtn" type="submit" class="send-btn">Send</button>
-    </form>
+    <div class="input-wrapper">
+      <form id="chatForm" class="input-area">
+        <textarea
+          id="userInput"
+          placeholder="Ask a question in English (up to 1,000 characters)..."
+          rows="1"
+          maxlength="1000"
+          required
+        ></textarea>
+        <button id="sendBtn" type="submit" class="send-btn">Send</button>
+      </form>
+      <div class="input-meta">
+        <span>English support currently active · Multi-language coming soon</span>
+        <span id="charCounter">0 / 1000</span>
+      </div>
+    </div>
   </div>
 
   <p class="footer-note">
@@ -407,7 +487,13 @@
   </p>
 
   <script>
+    const MAX_HISTORY_MESSAGES = 10;
+    const REQUEST_TIMEOUT_MS = 12000;
+    const MAX_INPUT_CHARS = 1000;
+
     const messagesEl = document.getElementById("messages");
+    const statusBadge = document.getElementById("statusBadge");
+    const statusText = document.getElementById("statusText");
     const quickPanel = document.getElementById("quickPanel");
     const quickToggle = document.getElementById("quickToggle");
     const quickToggleText = document.getElementById("quickToggleText");
@@ -415,8 +501,11 @@
     const chatForm = document.getElementById("chatForm");
     const userInput = document.getElementById("userInput");
     const sendBtn = document.getElementById("sendBtn");
+    const charCounter = document.getElementById("charCounter");
 
     const history = [];
+    const clientLocale = (navigator.language || "en").toLowerCase();
+
     const sessionId = (() => {
       try {
         const key = "dfans_support_sid";
@@ -430,6 +519,43 @@
         return "sess_" + Math.random().toString(36).slice(2, 10);
       }
     })();
+
+    function updateStatusBadge(state, detail) {
+      statusBadge.className = `status-badge ${state}`;
+      if (state === "online") {
+        statusText.textContent = "Online";
+        statusBadge.title = detail || "Support service is online";
+      } else if (state === "degraded") {
+        statusText.textContent = "Limited";
+        statusBadge.title = detail || "Support service is experiencing issues — email support@dfans.ai";
+      } else {
+        statusText.textContent = "Checking...";
+        statusBadge.title = "Checking service health...";
+      }
+    }
+
+    async function checkServiceHealth() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const resp = await fetch("/api/chat?health=1", { signal: controller.signal });
+        if (resp.ok) {
+          updateStatusBadge("online");
+        } else {
+          updateStatusBadge("degraded", `Service returned HTTP ${resp.status}`);
+        }
+      } catch {
+        updateStatusBadge("degraded", "Cannot reach support API");
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    checkServiceHealth();
+
+    userInput.addEventListener("input", () => {
+      charCounter.textContent = `${userInput.value.length} / ${MAX_INPUT_CHARS}`;
+    });
 
     function setQuickPanelCollapsed(collapsed) {
       quickPanel.classList.toggle("collapsed", collapsed);
@@ -450,7 +576,7 @@
       });
     }
 
-    function appendMessage(role, text) {
+    function appendMessageRow(role, text) {
       const row = document.createElement("div");
       row.className = `msg-row ${role}`;
 
@@ -466,39 +592,139 @@
       row.appendChild(bubble);
       messagesEl.appendChild(row);
       messagesEl.scrollTop = messagesEl.scrollHeight;
-      return bubble;
+      return { row, bubble };
+    }
+
+    function attachHumanHandoffBar(row, { question, traceId, showRetry = false }) {
+      const bar = document.createElement("div");
+      bar.className = "handoff-actions";
+
+      if (showRetry) {
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "handoff-btn";
+        retryBtn.textContent = "↻ Retry Question";
+        retryBtn.addEventListener("click", () => {
+          sendQuestion(question);
+        });
+        bar.appendChild(retryBtn);
+      }
+
+      const subject = encodeURIComponent("dFans Support Inquiry");
+      const bodyLines = [
+        "Hi dFans Support Team,",
+        "",
+        `My question: ${question}`,
+        "My dFans account email: ",
+        traceId ? `Reference ID: ${traceId}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const mailLink = document.createElement("a");
+      mailLink.className = "handoff-btn";
+      mailLink.href = `mailto:support@dfans.ai?subject=${subject}&body=${encodeURIComponent(bodyLines)}`;
+      mailLink.textContent = "✉ Email Human Support (support@dfans.ai)";
+      bar.appendChild(mailLink);
+
+      if (traceId) {
+        const traceEl = document.createElement("span");
+        traceEl.className = "trace-tag";
+        traceEl.textContent = `Ref: ${traceId}`;
+        bar.appendChild(traceEl);
+      }
+
+      row.appendChild(bar);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
     async function sendQuestion(text) {
       const trimmed = text.trim();
       if (!trimmed || sendBtn.disabled) return;
 
-      appendMessage("user", trimmed);
-      history.push({ role: "user", content: trimmed });
+      if (trimmed.length > MAX_INPUT_CHARS) {
+        const { row } = appendMessageRow(
+          "assistant",
+          `Your message is ${trimmed.length} characters long (limit: ${MAX_INPUT_CHARS}). Please shorten your question or email detailed cases directly to support@dfans.ai.`
+        );
+        row.classList.add("error");
+        attachHumanHandoffBar(row, { question: trimmed.slice(0, 200), traceId: "" });
+        return;
+      }
+
+      appendMessageRow("user", trimmed);
+
+      // Build candidate payload WITHOUT mutating history yet!
+      // If fetch times out or returns 4xx/5xx, history stays 100% clean (fixes E3 context corruption).
+      const payloadMessages = [...history.slice(-(MAX_HISTORY_MESSAGES - 1)), { role: "user", content: trimmed }];
 
       userInput.value = "";
+      charCounter.textContent = `0 / ${MAX_INPUT_CHARS}`;
       setControlsDisabled(true);
 
-      const loadingBubble = appendMessage("assistant", "Thinking...");
+      const { row: assistantRow, bubble: loadingBubble } = appendMessageRow("assistant", "Thinking...");
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
       try {
         const resp = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId, messages: history }),
+          body: JSON.stringify({
+            sessionId,
+            locale: clientLocale,
+            messages: payloadMessages,
+          }),
+          signal: controller.signal,
         });
 
         const data = await resp.json().catch(() => ({}));
+        const traceId = data.trace_id || resp.headers.get("X-Trace-Id") || "";
+
         if (!resp.ok) {
-          loadingBubble.textContent = data.error || "Sorry, something went wrong. Please try again or email support@dfans.ai.";
+          assistantRow.classList.add("error");
+          loadingBubble.textContent =
+            data.error || "Sorry, something went wrong. Please try again or email support@dfans.ai.";
+          updateStatusBadge(resp.status >= 500 ? "degraded" : "online");
+          attachHumanHandoffBar(assistantRow, {
+            question: trimmed,
+            traceId,
+            showRetry: resp.status >= 500 || resp.status === 429,
+          });
         } else {
           const reply = data.reply || "Please email support@dfans.ai for further assistance.";
           loadingBubble.textContent = reply;
+          updateStatusBadge("online");
+
+          // Commit BOTH user + assistant turn atomically on success & bound sliding window
+          history.push({ role: "user", content: trimmed });
           history.push({ role: "assistant", content: reply });
+          while (history.length > MAX_HISTORY_MESSAGES) {
+            history.shift();
+          }
+
+          if (data.unhandled) {
+            attachHumanHandoffBar(assistantRow, {
+              question: trimmed,
+              traceId,
+              showRetry: false,
+            });
+          }
         }
       } catch (err) {
-        loadingBubble.textContent = "Network error. Please check your connection or email support@dfans.ai.";
+        assistantRow.classList.add("error");
+        const isTimeout = err && err.name === "AbortError";
+        loadingBubble.textContent = isTimeout
+          ? "Request timed out after 12 seconds. You can retry your question below or email support@dfans.ai."
+          : "Network connection error. Please check your internet or retry below.";
+        updateStatusBadge("degraded");
+        attachHumanHandoffBar(assistantRow, {
+          question: trimmed,
+          traceId: "",
+          showRetry: true,
+        });
       } finally {
+        clearTimeout(timeoutId);
         setControlsDisabled(false);
         userInput.focus();
         messagesEl.scrollTop = messagesEl.scrollHeight;
