@@ -20,9 +20,8 @@ const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX_PER_SESSION = 15;
 const RATE_LIMIT_MAX_PER_IP = 30;
 
-// Built-in fallback canonical answers for the 4 preset questions so even before or without file load,
-// preset FAQ consistency is 100% deterministic.
-const BUILTIN_CANONICAL_FAQS = [
+// Preserve the existing email route for this web-demo-only change.
+const LEGACY_EMAIL_FALLBACK_FAQS = [
   {
     id: "profit",
     questions: [
@@ -60,6 +59,51 @@ const BUILTIN_CANONICAL_FAQS = [
     reply:
       "You can withdraw your earnings in either fiat currency or USDT — just pick whichever works best for you on your payout page. Processing times depend on the settlement schedules of our third-party payment partners and banks, and as soon as funds settle with us, we release your payout right away.",
   },
+];
+
+// Web demo fallback for the four homepage questions. Keep in sync with demo_canonical_faqs.json.
+const DEMO_FALLBACK_FAQS = [
+  {
+    "id": "profit",
+    "questions": [
+      "how do i monetize my content here",
+      "what monetization options are there",
+      "what monetization options does dfans offer",
+      "how can i make money on dfans",
+      "profit how do i monetize my content here"
+    ],
+    "reply": "You can earn through subscriptions, Collections, pay-per-view messages and optional AI-assisted chatting. You keep 80% of your earnings. AI Business Radar offers daily ideas for pricing and reaching fans."
+  },
+  {
+    "id": "traffic",
+    "questions": [
+      "how do i get more eyes on my profile",
+      "how do i get more fans to my page",
+      "how do i promote my dfans page",
+      "is there a discovery feed on dfans",
+      "traffic how do i get more eyes on my profile"
+    ],
+    "reply": "dFans doesn’t have a public discovery feed. Try adding your dFans profile link to your social bio and sharing a free preview so fans know what to expect."
+  },
+  {
+    "id": "policy",
+    "questions": [
+      "can i monetize ai generated images or videos",
+      "is ai content allowed on dfans",
+      "can i post ai generated content",
+      "can i monetize ai-generated images or videos",
+      "policy can i monetize ai generated images or videos"
+    ],
+    "reply": "Yes, you can earn from original or authorized AI content if you can verify the rights. All creators must complete KYC. Deepfakes, content with unclear rights and sexual content involving minors aren’t allowed, even after verification."
+  },
+  {
+    "id": "payouts",
+    "questions": [
+      "how do i withdraw my earnings and what are the processing times",
+      "payouts how do i withdraw my earnings and what are the processing times"
+    ],
+    "reply": "You can withdraw in fiat currency or USDT. It usually takes at least one week for a payment provider to settle funds with dFans. The exact date depends on the provider. This is separate from the time it takes a withdrawal to reach you."
+  }
 ];
 
 const EMAIL_CHANNEL_OVERRIDE = `
@@ -174,7 +218,10 @@ function applyCorsHeaders(req, res, env) {
   return true;
 }
 
-async function loadSystemPrompt(env) {
+async function loadSystemPrompt(env, isEmail) {
+  if (!isEmail) {
+    return fs.readFileSync(path.join(__dirname, "..", "kb", "demo_system_prompt_en.md"), "utf8");
+  }
   if (env.SYSTEM_PROMPT_OVERRIDE) return env.SYSTEM_PROMPT_OVERRIDE;
 
   const candidates = [
@@ -196,7 +243,18 @@ async function loadSystemPrompt(env) {
   return await resp.text();
 }
 
-async function loadCanonicalFaqs(env) {
+async function loadCanonicalFaqs(env, isEmail) {
+  if (!isEmail) {
+    try {
+      const { faqs } = JSON.parse(fs.readFileSync(
+        path.join(__dirname, "..", "kb", "demo_canonical_faqs.json"), "utf8"
+      ));
+      if (Array.isArray(faqs) && faqs.length > 0) return faqs;
+    } catch (err) {
+      console.warn("Could not load bundled web demo FAQ; using preset fallbacks.", err.code || err.name);
+    }
+    return DEMO_FALLBACK_FAQS;
+  }
   const candidates = [
     path.join(process.cwd(), "kb", "canonical_faqs.json"),
     path.join(__dirname, "..", "kb", "canonical_faqs.json"),
@@ -223,7 +281,7 @@ async function loadCanonicalFaqs(env) {
     }
   } catch {}
 
-  return BUILTIN_CANONICAL_FAQS;
+  return LEGACY_EMAIL_FALLBACK_FAQS;
 }
 
 function normalizeForMatch(str) {
@@ -235,11 +293,11 @@ function normalizeForMatch(str) {
     .trim();
 }
 
-function matchCanonicalFaq(question, faqList) {
+function matchCanonicalFaq(question, faqList, fallbackFaqs) {
   const normQ = normalizeForMatch(question);
   if (!normQ) return null;
 
-  const allEntries = [...faqList, ...BUILTIN_CANONICAL_FAQS];
+  const allEntries = [...faqList, ...fallbackFaqs];
   for (const item of allEntries) {
     if (!item) continue;
     const reply = item.reply || item.answer || "";
@@ -819,8 +877,11 @@ module.exports = async function handler(req, res) {
     }
 
     // 6. Controlled Canonical FAQ exact/normalized router (fixes E4: 100% consistent standard answers!)
-    const canonicalFaqs = await loadCanonicalFaqs(process.env);
-    const canonicalHit = matchCanonicalFaq(latestQuestion, canonicalFaqs);
+    const isEmail = replyChannel === "email";
+    const canonicalFaqs = await loadCanonicalFaqs(process.env, isEmail);
+    const canonicalHit = matchCanonicalFaq(
+      latestQuestion, canonicalFaqs, isEmail ? LEGACY_EMAIL_FALLBACK_FAQS : DEMO_FALLBACK_FAQS
+    );
     if (canonicalHit) {
       const updatedSession = [
         ...messages,
@@ -865,7 +926,7 @@ module.exports = async function handler(req, res) {
       defaultBaseUrlFor(provider)
     ).trim();
 
-    const basePrompt = await loadSystemPrompt(process.env);
+    const basePrompt = await loadSystemPrompt(process.env, isEmail);
     const channelPrompt = replyChannel === "email" ? EMAIL_CHANNEL_OVERRIDE : "";
     const systemPrompt = `${basePrompt}\n${channelPrompt}\n${STATUS_TAG_INSTRUCTION}`;
 
