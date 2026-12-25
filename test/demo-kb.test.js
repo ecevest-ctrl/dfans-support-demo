@@ -70,7 +70,7 @@ test('four homepage presets and legacy prefixed triggers stay aligned even witho
   }
 });
 
-test('web model uses bundled v4.9; email keeps canonical, override and default prompt', async () => {
+test('web model uses bundled v4.10; email keeps canonical, override and default prompt', async () => {
   const { ask, captured } = fixture();
   const q = 'do i need kyc on dfans';
   assert.equal((await ask(q, 'email')).reply, legacyFaq.find((f) => f.id === 'kyc_requirement').reply);
@@ -79,7 +79,7 @@ test('web model uses bundled v4.9; email keeps canonical, override and default p
     const answer = await ask(question);
     assert.equal(answer.reply, 'This is a mocked model reply.');
     const prompt = captured.prompts.at(-1);
-    assert.match(prompt, /System Prompt \(v4\.9\)/);
+    assert.match(prompt, /System Prompt \(v4\.10\)/);
     assert.match(prompt, /There’s no password or separate two-factor authentication/);
     assert.match(prompt, /It doesn’t control browsing, posting or withdrawals/);
     assert.doesNotMatch(prompt, /EMAIL_TEST_OVERRIDE|Email Reply Channel Context \(HIGHEST PRIORITY/);

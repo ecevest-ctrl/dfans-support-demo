@@ -72,7 +72,7 @@ const DEMO_FALLBACK_FAQS = [
       "how can i make money on dfans",
       "profit how do i monetize my content here"
     ],
-    "reply": "You can earn through subscriptions, Collections, pay-per-view messages and optional AI-assisted chatting. You keep 80% of your earnings. AI Business Radar offers daily ideas for pricing and reaching fans."
+    "reply": "You can build recurring income with monthly subscriptions, sell content through Collections, or offer paid previews and extras in pay-per-view messages. You can also use the AI chat assistant if you’d like. You keep 80% of what you earn, and AI Business Radar gives you daily ideas on what to try next, from pricing to reaching more fans."
   },
   {
     "id": "traffic",
@@ -83,7 +83,7 @@ const DEMO_FALLBACK_FAQS = [
       "is there a discovery feed on dfans",
       "traffic how do i get more eyes on my profile"
     ],
-    "reply": "dFans doesn’t have a public discovery feed. Try adding your dFans profile link to your social bio and sharing a free preview so fans know what to expect."
+    "reply": "Start where your fans already follow you. Put your dFans profile link in your social bio and share a free preview so people know what they’ll find when they click. dFans doesn’t have a public discovery feed, so sharing your link is how fans find your page."
   },
   {
     "id": "policy",
@@ -94,7 +94,7 @@ const DEMO_FALLBACK_FAQS = [
       "can i monetize ai-generated images or videos",
       "policy can i monetize ai generated images or videos"
     ],
-    "reply": "Yes, you can earn from original or authorized AI content if you can verify the rights. All creators must complete KYC. Deepfakes, content with unclear rights and sexual content involving minors aren’t allowed, even after verification."
+    "reply": "Yes! You can sell AI-generated images or videos you’ve made or have permission to use, as long as you can verify the rights and clearly label them as AI-generated. Like every dFans creator, you’ll need to complete identity verification (KYC). Deepfakes, content with unclear rights, and sexual content involving minors aren’t allowed."
   },
   {
     "id": "payouts",
@@ -102,7 +102,7 @@ const DEMO_FALLBACK_FAQS = [
       "how do i withdraw my earnings and what are the processing times",
       "payouts how do i withdraw my earnings and what are the processing times"
     ],
-    "reply": "You can withdraw in fiat currency or USDT. It usually takes at least one week for a payment provider to settle funds with dFans. The exact date depends on the provider. This is separate from the time it takes a withdrawal to reach you."
+    "reply": "Open your payout page to see the fiat currency and USDT options available to you. If your balance is still pending, the payment provider usually takes at least a week to settle it with dFans. That’s separate from how long it takes a withdrawal to reach you, which depends on the payout method you choose."
   }
 ];
 
