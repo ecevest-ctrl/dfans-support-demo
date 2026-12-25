@@ -1,0 +1,251 @@
+{
+  "version": "v4.9",
+  "locale": "en",
+  "faqs": [
+    {
+      "id": "what_is_dfans",
+      "questions": [
+        "what is dfans",
+        "what is dfans and how does it work",
+        "tell me about dfans",
+        "how does dfans work"
+      ],
+      "reply": "dFans is a creator platform equipping you with an AI business analyst to grow and monetize your fanbase."
+    },
+    {
+      "id": "profit",
+      "questions": [
+        "how do i monetize my content here",
+        "what monetization options are there",
+        "what monetization options does dfans offer",
+        "how can i make money on dfans"
+      ],
+      "reply": "You can earn through subscriptions, Collections, pay-per-view messages and optional AI-assisted chatting. You keep 80% of your earnings. AI Business Radar offers daily ideas for pricing and reaching fans."
+    },
+    {
+      "id": "traffic",
+      "questions": [
+        "how do i get more eyes on my profile",
+        "how do i get more fans to my page",
+        "how do i promote my dfans page",
+        "is there a discovery feed on dfans"
+      ],
+      "reply": "dFans doesn’t have a public discovery feed. Try adding your dFans profile link to your social bio and sharing a free preview so fans know what to expect."
+    },
+    {
+      "id": "policy",
+      "questions": [
+        "can i monetize ai generated images or videos",
+        "is ai content allowed on dfans",
+        "can i post ai generated content"
+      ],
+      "reply": "Yes, you can earn from original or authorized AI content if you can verify the rights. All creators must complete KYC. Deepfakes, content with unclear rights and sexual content involving minors aren’t allowed, even after verification."
+    },
+    {
+      "id": "payouts",
+      "questions": [
+        "how do i withdraw my earnings and what are the processing times"
+      ],
+      "reply": "You can withdraw in fiat currency or USDT. It usually takes at least one week for a payment provider to settle funds with dFans. The exact date depends on the provider. This is separate from the time it takes a withdrawal to reach you."
+    },
+    {
+      "id": "revenue_split",
+      "questions": [
+        "what is the creator revenue split on dfans",
+        "how much do i earn",
+        "how much cut does dfans take",
+        "what percentage do creators keep"
+      ],
+      "reply": "You keep 80% of everything you earn on dFans, with a 20% platform fee. That 80/20 split applies across your subscriptions, Collections, tips, and Pay-Per-View messages."
+    },
+    {
+      "id": "kyc_requirement",
+      "questions": [
+        "is dfans kyc free",
+        "do i need kyc on dfans",
+        "do fans need kyc",
+        "do i need kyc to post",
+        "can i withdraw without kyc",
+        "what does kyc affect",
+        "do i need kyc to browse",
+        "how do i accept fiat payments"
+      ],
+      "reply": "All creators must complete identity verification (KYC). Fans don’t need it. Completing KYC gives creators access to fiat payment channels. It doesn’t control browsing, posting or withdrawals."
+    },
+    {
+      "id": "login_method",
+      "questions": [
+        "how do i sign up or log in",
+        "how do i sign in"
+      ],
+      "reply": "Enter your email address and sign in with the code we send you. There’s no password or separate two-factor authentication (2FA) step. Please keep your code private."
+    },
+    {
+      "id": "price_limits",
+      "questions": [
+        "what can i charge",
+        "what are the price limits",
+        "minimum and maximum price on dfans"
+      ],
+      "reply": "You can price your monthly subscriptions, Pay-Per-View messages, and tips anywhere from $5 to $200 USD."
+    },
+    {
+      "id": "login_access",
+      "questions": [
+        "why cant i log in with a password",
+        "how do i set up 2fa",
+        "does dfans have 2fa",
+        "can i log in with a password"
+      ],
+      "reply": "dFans doesn’t use passwords or 2FA. Just enter your email address and use the code we send you to sign in. Please don’t share that code with anyone.",
+      "unhandled": false
+    },
+    {
+      "id": "payout_methods",
+      "questions": [
+        "how do i get paid",
+        "what payment methods are used for payouts",
+        "what payout methods does dfans support",
+        "how do i withdraw my earnings"
+      ],
+      "reply": "You can withdraw in fiat currency or USDT. Open your payout page to see which options are available to you.",
+      "unhandled": false
+    },
+    {
+      "id": "settlement",
+      "questions": [
+        "what is dfans payout cycle",
+        "how long does settlement take",
+        "when will my earnings become withdrawable"
+      ],
+      "reply": "It usually takes at least one week for a payment provider to settle funds with dFans. The exact date depends on the provider. This is separate from the time it takes a withdrawal to reach you. Check your withdrawal page for your current balance status.",
+      "unhandled": false
+    },
+    {
+      "id": "arrival",
+      "questions": [
+        "when will i receive my payout",
+        "how long does a withdrawal take",
+        "when will i receive my withdrawal"
+      ],
+      "reply": "Withdrawal times vary by payment method. Check your withdrawal status first. If you’d like help checking a specific payout, please email support@dfans.ai with its reference and date.",
+      "unhandled": true
+    },
+    {
+      "id": "referrals",
+      "questions": [
+        "is there a referral program",
+        "does dfans have a referral program",
+        "can i earn money by referring creators",
+        "is there a creator referral bonus"
+      ],
+      "reply": "Thanks for thinking of recommending dFans! We don’t offer referral rewards at the moment, but we really appreciate your support.",
+      "unhandled": false
+    },
+    {
+      "id": "refund",
+      "questions": [
+        "can i get a refund",
+        "can a fan request a refund",
+        "how do i request a refund",
+        "can i get a refund do i need kyc"
+      ],
+      "reply": "Fans don’t need KYC to request a refund. Email support@dfans.ai with your order details so our team can review your request.",
+      "unhandled": true
+    },
+    {
+      "id": "balance_review",
+      "questions": [
+        "how do i check an older unpaid balance",
+        "how do i ask about an older unpaid balance",
+        "why is my balance still frozen"
+      ],
+      "reply": "For an outstanding balance from a past payment, please email support@dfans.ai with the transaction reference and date so our team can review it.",
+      "unhandled": true
+    },
+    {
+      "id": "fan_pay",
+      "questions": [
+        "how can i pay",
+        "what payment methods can i use"
+      ],
+      "reply": "You can pay in fiat currency or crypto. Prices are in USD, and checkout shows the methods available for your purchase.",
+      "unhandled": false
+    },
+    {
+      "id": "human",
+      "questions": [
+        "i need to speak with a human agent",
+        "how can i talk to a real person",
+        "human customer service"
+      ],
+      "reply": "Of course. You can message dFans Official at https://dfans.ai/dfansofficial or email support@dfans.ai.",
+      "unhandled": true
+    },
+    {
+      "id": "fees",
+      "questions": [
+        "what is the usdt withdrawal fee",
+        "how much does it cost to withdraw usdt"
+      ],
+      "reply": "Converting fiat earnings to USDT is free. The network fee is 1%, with a minimum fee of 1 USDT. That’s a fee minimum, not a minimum withdrawal balance. Check your payout page for the applicable amount.",
+      "unhandled": false
+    },
+    {
+      "id": "delete_account",
+      "questions": [
+        "How do I delete my account if I have active subscriptions?"
+      ],
+      "reply": "You’ll find Delete Account in Settings. Deletion is permanent once complete. If you have active subscriptions, please check with support before confirming so you understand how deletion would affect access and renewals.",
+      "unhandled": true
+    },
+    {
+      "id": "ai_disclosure",
+      "questions": [
+        "Do I need to label AI content and AI-assisted chats?"
+      ],
+      "reply": "Clearly label AI-generated content and tell fans when AI is helping with a chat. Deepfakes aren’t allowed, even with a label.",
+      "unhandled": false
+    },
+    {
+      "id": "assistant_setup",
+      "questions": [
+        "Can an assistant or a chatbot help manage my page?"
+      ],
+      "reply": "For help with a human assistant, contact support@dfans.ai with your creator page link to check available options. Use the built-in AI Chat Assistant for AI chat. Third-party software that automates your account isn’t supported.",
+      "unhandled": true
+    },
+    {
+      "id": "usdt_network",
+      "questions": [
+        "Which network should I use for USDT?"
+      ],
+      "reply": "dFans offers fiat and USDT payouts. For USDT, use a network shown on your withdrawal page and make sure the receiving wallet supports USDT on that exact network before submitting.",
+      "unhandled": false
+    },
+    {
+      "id": "bank_payout",
+      "questions": [
+        "Can I withdraw directly to a bank account?"
+      ],
+      "reply": "dFans offers fiat and USDT payouts. Check your payout page to see which fiat options are available for your account. If a bank option isn’t listed, ask support before entering bank details.",
+      "unhandled": false
+    },
+    {
+      "id": "alipay",
+      "questions": [
+        "Can I use Alipay?"
+      ],
+      "reply": "For purchases, check the payment options shown at checkout. For creator payouts, check the fiat and USDT options on your withdrawal page.",
+      "unhandled": false
+    },
+    {
+      "id": "crypto_asset",
+      "questions": [
+        "Can I withdraw ETH or SOL if a fan paid in that currency?"
+      ],
+      "reply": "dFans offers fiat and USDT payouts. Check your withdrawal page for your available options rather than assuming you can withdraw in the asset a fan used.",
+      "unhandled": false
+    }
+  ]
+}
