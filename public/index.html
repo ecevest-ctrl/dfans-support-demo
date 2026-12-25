@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>dFans Official Support</title>
+  <title>dFans AI Support</title>
   <style>
     :root {
       --bg: #0b0d13;
@@ -412,8 +412,8 @@
       <div class="brand">
         <div class="logo">dF</div>
         <div class="brand-info">
-          <h1>dFans Official Support</h1>
-          <p>Creator &amp; Fan Help Center · English Support</p>
+          <h1>dFans AI Support</h1>
+          <p>Creator &amp; Fan Help Center · Multilingual Support</p>
         </div>
       </div>
       <div id="statusBadge" class="status-badge checking" title="Checking service health...">
@@ -424,8 +424,8 @@
 
     <main id="messages" class="messages">
       <div class="msg-row assistant">
-        <span class="sender-label">dFans Official</span>
-        <div class="bubble">Hi! I'm part of the dFans support team. Pick a common question below or ask me anything in English about creator monetization, traffic, AI content rules, or payouts.</div>
+        <span class="sender-label">dFans AI</span>
+        <div class="bubble">Hi! I'm part of the dFans support team. Pick a common question below or ask me anything about creator monetization, traffic, AI content rules, or payouts.</div>
       </div>
     </main>
 
@@ -468,7 +468,7 @@
       <form id="chatForm" class="input-area">
         <textarea
           id="userInput"
-          placeholder="Ask a question in English (up to 1,000 characters)..."
+          placeholder="Ask a question (up to 1,000 characters)..."
           rows="1"
           maxlength="1000"
           required
@@ -476,7 +476,7 @@
         <button id="sendBtn" type="submit" class="send-btn">Send</button>
       </form>
       <div class="input-meta">
-        <span>English support currently active · Multi-language coming soon</span>
+        <span id="kbInfo">Multilingual support</span>
         <span id="charCounter">0 / 1000</span>
       </div>
     </div>
@@ -488,7 +488,7 @@
 
   <script>
     const MAX_HISTORY_MESSAGES = 10;
-    const REQUEST_TIMEOUT_MS = 12000;
+    const REQUEST_TIMEOUT_MS = 35000;
     const MAX_INPUT_CHARS = 1000;
 
     const messagesEl = document.getElementById("messages");
@@ -539,6 +539,9 @@
       const timer = setTimeout(() => controller.abort(), 5000);
       try {
         const resp = await fetch("/api/chat?health=1", { signal: controller.signal });
+        const meta = await resp.json();
+        document.getElementById("kbInfo").textContent =
+          [meta.model, "Preview build " + (meta.preview || "local"), "Release requested " + (meta.release || "none")].join(" · ");
         if (resp.ok) {
           updateStatusBadge("online");
         } else {
@@ -582,7 +585,7 @@
 
       const label = document.createElement("span");
       label.className = "sender-label";
-      label.textContent = role === "user" ? "You" : "dFans Official";
+      label.textContent = role === "user" ? "You" : "dFans AI";
 
       const bubble = document.createElement("div");
       bubble.className = "bubble";
@@ -715,7 +718,7 @@
         assistantRow.classList.add("error");
         const isTimeout = err && err.name === "AbortError";
         loadingBubble.textContent = isTimeout
-          ? "Request timed out after 12 seconds. You can retry your question below or email support@dfans.ai."
+          ? "Request timed out after 35 seconds. You can retry your question below or email support@dfans.ai."
           : "Network connection error. Please check your internet or retry below.";
         updateStatusBadge("degraded");
         attachHumanHandoffBar(assistantRow, {
