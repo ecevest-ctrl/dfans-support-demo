@@ -61,50 +61,10 @@ const LEGACY_EMAIL_FALLBACK_FAQS = [
   },
 ];
 
-// Web demo fallback for the four homepage questions. Keep in sync with demo_canonical_faqs.json.
-const DEMO_FALLBACK_FAQS = [
-  {
-    "id": "profit",
-    "questions": [
-      "how do i monetize my content here",
-      "what monetization options are there",
-      "what monetization options does dfans offer",
-      "how can i make money on dfans",
-      "profit how do i monetize my content here"
-    ],
-    "reply": "You can build recurring income with monthly subscriptions, sell content through Collections, or offer paid previews and extras in pay-per-view messages. You can also use the AI chat assistant if you’d like. You keep 80% of what you earn, and AI Business Radar gives you daily ideas on what to try next, from pricing to reaching more fans."
-  },
-  {
-    "id": "traffic",
-    "questions": [
-      "how do i get more eyes on my profile",
-      "how do i get more fans to my page",
-      "how do i promote my dfans page",
-      "is there a discovery feed on dfans",
-      "traffic how do i get more eyes on my profile"
-    ],
-    "reply": "Start where your fans already follow you. Put your dFans profile link in your social bio and share a free preview so people know what they’ll find when they click. dFans doesn’t have a public discovery feed, so sharing your link is how fans find your page."
-  },
-  {
-    "id": "policy",
-    "questions": [
-      "can i monetize ai generated images or videos",
-      "is ai content allowed on dfans",
-      "can i post ai generated content",
-      "can i monetize ai-generated images or videos",
-      "policy can i monetize ai generated images or videos"
-    ],
-    "reply": "Yes! You can sell AI-generated images or videos you’ve made or have permission to use, as long as you can verify the rights and clearly label them as AI-generated. Like every dFans creator, you’ll need to complete identity verification (KYC). Deepfakes, content with unclear rights, and sexual content involving minors aren’t allowed."
-  },
-  {
-    "id": "payouts",
-    "questions": [
-      "how do i withdraw my earnings and what are the processing times",
-      "payouts how do i withdraw my earnings and what are the processing times"
-    ],
-    "reply": "Open your payout page to see the fiat currency and USDT options available to you. If your balance is still pending, the payment provider usually takes at least a week to settle it with dFans. That’s separate from how long it takes a withdrawal to reach you, which depends on the payout method you choose."
-  }
-];
+const SHARED_FILES = ["system_prompt.md", "knowledge.md", "guidelines.md"];
+const readKb = (dir, name) => fs.readFileSync(path.join(__dirname, "..", "kb", dir, name), "utf8");
+const webModel = "google/gemini-4-carbon";
+const webKey = env => (env.WEB_OPENROUTER_API_KEY || env.OPENROUTER_API_KEY || "").trim();
 
 const EMAIL_CHANNEL_OVERRIDE = `
 
@@ -220,7 +180,7 @@ function applyCorsHeaders(req, res, env) {
 
 async function loadSystemPrompt(env, isEmail) {
   if (!isEmail) {
-    return fs.readFileSync(path.join(__dirname, "..", "kb", "demo_system_prompt_en.md"), "utf8");
+    return SHARED_FILES.map(name => readKb("shared", name).trim()).join("\n\n");
   }
   if (env.SYSTEM_PROMPT_OVERRIDE) return env.SYSTEM_PROMPT_OVERRIDE;
 
@@ -245,15 +205,9 @@ async function loadSystemPrompt(env, isEmail) {
 
 async function loadCanonicalFaqs(env, isEmail) {
   if (!isEmail) {
-    try {
-      const { faqs } = JSON.parse(fs.readFileSync(
-        path.join(__dirname, "..", "kb", "demo_canonical_faqs.json"), "utf8"
-      ));
-      if (Array.isArray(faqs) && faqs.length > 0) return faqs;
-    } catch (err) {
-      console.warn("Could not load bundled web demo FAQ; using preset fallbacks.", err.code || err.name);
-    }
-    return DEMO_FALLBACK_FAQS;
+    const { faqs } = JSON.parse(readKb("shared", "canonical_faqs.json"));
+    if (!Array.isArray(faqs) || !faqs.length) throw new Error("Invalid shared FAQ");
+    return faqs;
   }
   const candidates = [
     path.join(process.cwd(), "kb", "canonical_faqs.json"),
@@ -294,7 +248,10 @@ function normalizeForMatch(str) {
 }
 
 function matchCanonicalFaq(question, faqList, fallbackFaqs) {
-  const normQ = normalizeForMatch(question);
+  // Preserve all scripts on web, keep the legacy email matcher untouched.
+  const normalize = fallbackFaqs.length ? normalizeForMatch : value => String(value || "")
+    .toLowerCase().replace(/['’`]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  const normQ = normalize(question);
   if (!normQ) return null;
 
   const allEntries = [...faqList, ...fallbackFaqs];
@@ -308,7 +265,7 @@ function matchCanonicalFaq(question, faqList, fallbackFaqs) {
       ...(typeof item.question === "string" ? [item.question] : []),
     ];
     for (const trig of triggers) {
-      if (normalizeForMatch(trig) === normQ) {
+      if (normalize(trig) === normQ) {
         return {
           id: item.id || "canonical",
           reply: reply.trim(),
@@ -405,7 +362,7 @@ function salvageTruncatedText(text) {
   return `${t}.`;
 }
 
-function parseReplyAndEscalation(rawReply, finishReason = "") {
+function parseReplyAndEscalation(rawReply, finishReason = "", web = false) {
   const raw = String(rawReply || "").trim();
   let explicitTag = null;
 
@@ -420,7 +377,7 @@ function parseReplyAndEscalation(rawReply, finishReason = "") {
     String(finishReason).toUpperCase().includes("MAX_TOKENS") ||
     String(finishReason).toLowerCase() === "length";
 
-  const truncated = wasMaxTokens || isSentenceIncomplete(text);
+  const truncated = wasMaxTokens || (isSentenceIncomplete(text) && !(web && (/[。！？؟۔।…」』）]$/.test(text) || /\[\[KB_(COVERED|ESCALATE)\]\]$/.test(raw))));
 
   const lowerReply = text.toLowerCase();
   const isPromptRefusalReply =
@@ -440,7 +397,8 @@ function parseReplyAndEscalation(rawReply, finishReason = "") {
 
   const heuristicHandoff =
     isPromptRefusalReply ||
-    isNonEnglishReply ||
+    (!web && isNonEnglishReply) ||
+    (web && lowerReply.includes("dfans.ai/dfansofficial")) ||
     lowerReply.includes("support@dfans.ai") ||
     lowerReply.includes("referral program isn't") ||
     lowerReply.includes("referral program is not");
@@ -510,7 +468,7 @@ function defaultModelFor(provider) {
   return "gpt-4o-mini";
 }
 
-async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages }) {
+async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages, carbon = false }) {
   const cleanBase = (baseUrl || "https://api.openai.com/v1")
     .trim()
     .replace(/\/chat\/completions\/?$/, "")
@@ -525,8 +483,7 @@ async function callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, mess
     },
     body: JSON.stringify({
       model,
-      temperature: 0.2,
-      max_tokens: 1500,
+      ...(carbon ? { reasoning: { effort: "low" }, max_tokens: 4096 } : { temperature: 0.2, max_tokens: 1500 }),
       messages: [{ role: "system", content: systemPrompt }, ...messages],
     }),
   });
@@ -706,14 +663,16 @@ module.exports = async function handler(req, res) {
 
   // Health probe endpoint for real-time frontend Online/Degraded badge (fixes E6 fake static badge)
   if (req.method === "GET" && req.query?.health === "1") {
-    const apiKey = findRawApiKey(process.env);
-    const provider = apiKey ? detectProvider(process.env, apiKey) : null;
+    const apiKey = webKey(process.env) || findRawApiKey(process.env);
+    const provider = webKey(process.env) ? "openrouter" : apiKey ? detectProvider(process.env, apiKey) : null;
     const ready = Boolean(apiKey);
     return res.status(ready ? 200 : 503).json({
       ok: ready,
       status: ready ? "online" : "degraded",
       provider,
-      supported_locales: ["en"],
+      preview: (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 12),
+      release: JSON.parse(fs.readFileSync(path.join(__dirname, "..", "deploy", "production.json"), "utf8")).commitId?.slice(0, 12),
+      model: webKey(process.env) ? webModel : "Alternate preview model",
       trace_id: traceId,
     });
   }
@@ -827,7 +786,7 @@ module.exports = async function handler(req, res) {
         content: m.content.trim().slice(0, MAX_QUESTION_CHARS),
       };
       if (
-        cleanedClientMessages.length > 0 &&
+        replyChannel === "email" && cleanedClientMessages.length > 0 &&
         cleanedClientMessages[cleanedClientMessages.length - 1].role === msgObj.role
       ) {
         cleanedClientMessages[cleanedClientMessages.length - 1] = msgObj;
@@ -880,7 +839,7 @@ module.exports = async function handler(req, res) {
     const isEmail = replyChannel === "email";
     const canonicalFaqs = await loadCanonicalFaqs(process.env, isEmail);
     const canonicalHit = matchCanonicalFaq(
-      latestQuestion, canonicalFaqs, isEmail ? LEGACY_EMAIL_FALLBACK_FAQS : DEMO_FALLBACK_FAQS
+      latestQuestion, canonicalFaqs, isEmail ? LEGACY_EMAIL_FALLBACK_FAQS : []
     );
     if (canonicalHit) {
       const updatedSession = [
@@ -909,7 +868,8 @@ module.exports = async function handler(req, res) {
     }
 
     // 7. LLM generation with anti-truncation & zero-leakage post-processing
-    const apiKey = findRawApiKey(process.env);
+    const carbon = !isEmail && Boolean(webKey(process.env));
+    const apiKey = carbon ? webKey(process.env) : findRawApiKey(process.env);
     if (!apiKey) {
       return res.status(503).json({
         error:
@@ -918,17 +878,19 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const provider = detectProvider(process.env, apiKey);
-    const model = (process.env.LLM_MODEL || defaultModelFor(provider)).trim();
-    const baseUrl = (
+    const provider = carbon ? "openrouter" : detectProvider(process.env, apiKey);
+    const model = carbon ? webModel : (process.env.LLM_MODEL || defaultModelFor(provider)).trim();
+    const baseUrl = carbon ? defaultBaseUrlFor("openrouter") : (
       process.env.OPENAI_BASE_URL ||
       process.env.LLM_BASE_URL ||
       defaultBaseUrlFor(provider)
     ).trim();
 
     const basePrompt = await loadSystemPrompt(process.env, isEmail);
-    const channelPrompt = replyChannel === "email" ? EMAIL_CHANNEL_OVERRIDE : "";
-    const systemPrompt = `${basePrompt}\n${channelPrompt}\n${STATUS_TAG_INSTRUCTION}`;
+    const locale = /^[a-z]{2,3}(-[a-z0-9]{1,8})*$/i.test(requestedLocale) ? requestedLocale : "und";
+    const systemPrompt = isEmail
+      ? [basePrompt, EMAIL_CHANNEL_OVERRIDE, STATUS_TAG_INSTRUCTION].join("\n")
+      : [basePrompt, readKb("web", "instructions.md").replace("{{browserLanguage}}", locale)].join("\n\n");
 
     const invokeModel = async (msgs) => {
       if (provider === "anthropic") {
@@ -943,15 +905,15 @@ module.exports = async function handler(req, res) {
       if (provider === "gemini") {
         return callGemini({ apiKey, model, systemPrompt, messages: msgs });
       }
-      return callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages: msgs });
+      return callOpenAICompatible({ apiKey, baseUrl, model, systemPrompt, messages: msgs, carbon });
     };
 
     let llmRes = await invokeModel(messages);
-    let parsed = parseReplyAndEscalation(llmRes.text, llmRes.finishReason);
+    let parsed = parseReplyAndEscalation(llmRes.text, llmRes.finishReason, !isEmail);
 
     // Anti-truncation self-heal: if upstream ever cut mid-sentence, retry once asking for a concise complete answer,
     // then apply sentence-boundary salvage so a half-sentence NEVER reaches the user!
-    if (parsed.truncated && parsed.cleanReply) {
+    if (parsed.truncated && (parsed.cleanReply || !isEmail)) {
       const retryMessages = [
         ...messages,
         {
@@ -962,7 +924,7 @@ module.exports = async function handler(req, res) {
       ];
       try {
         const retryRes = await invokeModel(retryMessages);
-        const retryParsed = parseReplyAndEscalation(retryRes.text, retryRes.finishReason);
+        const retryParsed = parseReplyAndEscalation(retryRes.text, retryRes.finishReason, !isEmail);
         if (retryParsed.cleanReply && !retryParsed.truncated) {
           parsed = retryParsed;
         } else if (retryParsed.cleanReply) {

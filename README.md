@@ -1,31 +1,9 @@
-# dFans Official Support Demo
+# dFans AI support preview
 
-Lightweight 24/7 online customer support page backed directly by the knowledge base in `kb/system_prompt_en.md`.
+Web chat uses the three Markdown files and FAQ in kb/shared plus kb/web/instructions.md. Keep the email channel's existing configuration and kb root files separate. See AGENTS.md for the preview, release and rollback workflow.
 
-## Repository Structure
+Set WEB_OPENROUTER_API_KEY in the deployment environment for a dedicated preview key. Otherwise OPENROUTER_API_KEY is used if available. Web preview uses google/gemini-4-carbon with low reasoning and 4096 output tokens. Without either key it keeps the existing provider settings and displays “Alternate preview model”. No production credentials belong in this public repository.
 
-- `kb/system_prompt_en.md` — English customer support knowledge base & system prompt (maintained by Iris). Every push to `main` automatically updates the live assistant.
-- `public/index.html` — Clean English web chat interface for external creators and fans.
-- `api/chat.js` — Vercel Serverless Function (`POST /api/chat`).
-- `functions/api/chat.js` — Cloudflare Pages Function (`POST /api/chat`).
+Deploy with Vercel using vercel.json. The footer shows the preview build and the requested knowledge commit. A release-only commit changes the build ID even if shared content is identical. Neither value proves the server has applied the release. Keep deploy/production.json commitId null until the first intentional release.
 
-## One-Click Deployment (Vercel — Recommended)
-
-1. Log in to [Vercel](https://vercel.com) with GitHub and click **Add New → Project**.
-2. Import `ecevest-ctrl/dfans-support-demo`.
-3. Under **Environment Variables**, add **one** of the following LLM API keys:
-   - `OPENAI_API_KEY` (defaults to `gpt-4o-mini`; also supports any OpenAI-compatible provider if `LLM_BASE_URL` and `LLM_MODEL` are set)
-   - `ANTHROPIC_API_KEY` (defaults to `claude-3-5-haiku-latest`)
-   - `GEMINI_API_KEY` (defaults to `gemini-3.8-flash`)
-   *(Optional)* Set `LLM_MODEL` to specify another model name.
-4. Click **Deploy**. Share the generated `https://...vercel.app` link with external users for testing.
-
-## Alternative Deployment (Cloudflare Pages)
-
-1. In Cloudflare Dashboard → **Workers & Pages → Create → Pages → Connect to Git**, select `ecevest-ctrl/dfans-support-demo`.
-2. Set **Build output directory** to `public` (leave Build command empty).
-3. Add `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` under **Environment variables** (and compatibility flag `nodejs_compat` if reading local fs, otherwise it automatically falls back to reading `kb/system_prompt_en.md` from GitHub `main`).
-
-## Updating Knowledge Base
-
-Edit and push `kb/system_prompt_en.md` to `main`. Vercel / Cloudflare Pages will redeploy automatically within ~15–30 seconds.
+Run node --test test/demo-kb.test.js locally with Node 18+. Tests use mocked model responses.
