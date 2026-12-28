@@ -10,7 +10,7 @@
         "tell me about dfans",
         "how does dfans work"
       ],
-      "reply": "dFans is a creator platform equipping you with an AI business analyst to grow and monetize your fanbase."
+      "reply": "dFans is a platform for creators who publish non-adult content. Its AI business analyst helps you grow your audience and earn from your work."
     },
     {
       "id": "profit",
@@ -43,7 +43,22 @@
         "can i monetize ai-generated images or videos",
         "policy can i monetize ai generated images or videos"
       ],
-      "reply": "Yes! You can sell AI-generated images or videos you’ve made or have permission to use, as long as you can verify the rights and clearly label them as AI-generated. Like every dFans creator, you’ll need to complete identity verification (KYC). Deepfakes, content with unclear rights, and sexual content involving minors aren’t allowed."
+      "reply": "Yes, you can sell non-adult AI-generated images or videos you’ve made or have permission to use, as long as you can verify the rights and clearly label them as AI-generated. Like every dFans creator, you’ll need to complete identity verification (KYC). Deepfakes, content with unclear rights, and sexual content involving minors aren’t allowed."
+    },
+    {
+      "id": "non_adult_content",
+      "questions": [
+        "is nsfw content allowed on dfans",
+        "does dfans allow adult content",
+        "can i post adult content",
+        "does dfans support adult content creators",
+        "can i post ai generated adult content",
+        "can i sell adult content if my fans pay with crypto",
+        "can adult content creators accept credit card payments",
+        "can i upload explicit content if i am verified",
+        "can i post adult content behind a paywall"
+      ],
+      "reply": "No. dFans only supports creators who publish non-adult content. This applies to both real and AI-generated content, regardless of account type or payment method."
     },
     {
       "id": "payouts",
@@ -200,14 +215,13 @@
         "why cant my fans pay by card",
         "my subscriber cant see the credit card option"
       ],
-      "reply": "If your subscriber only sees crypto, your content may not meet the payment provider’s requirements for card payments. dFans currently supports fiat checkout only for eligible creators who publish non-adult content. If fiat payments aren’t enabled for you, ask your subscriber to top up their dFans balance with crypto, then use that balance to subscribe."
+      "reply": "If your subscriber only sees crypto, card payments may not be enabled for your page. dFans only supports creators who publish non-adult content, and your content may not meet the payment provider’s additional requirements for card payments. The checkout screen alone doesn’t tell us why cards aren’t available. Your subscriber can top up their dFans balance with crypto, then use that balance to subscribe."
     },
     {
       "id": "creator_accept_fiat",
       "questions": [
         "how do i accept fiat payments",
-        "does kyc guarantee card payments",
-        "can adult content creators accept credit card payments"
+        "does kyc guarantee card payments"
       ],
       "reply": "Only eligible creators who publish non-adult content can accept fiat payments on dFans. You’ll need to complete identity verification (KYC), but that alone doesn’t guarantee access. If fiat payments aren’t enabled, fans can use their dFans balance to subscribe and top it up with crypto."
     },

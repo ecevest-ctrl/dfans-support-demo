@@ -1,4 +1,5 @@
 ## Verified Knowledge
+- **Platform scope**: dFans only supports creators who publish non-adult content. Adult content is not allowed on any account, including paid posts and AI-generated media. Identity verification, being 18 or older, content labels and payment methods do not change this rule.
 - **Market & Currency**: Global market; all prices and balances are in **USD**.
 - **Storefront Model**: Private storefront, no public discovery feed. Fans access a creator's page only via their direct link: `https://dfans.ai/{username}`.
 - **AI Business Radar**: Built-in AI business analyst that turns audience and revenue data into clear daily insights on content ideas, pricing, funnel conversions, and fan follow-ups.
@@ -11,9 +12,9 @@
 - **Fan Payments & Refunds**: Fiat checkout (including credit cards) is currently available only to eligible creators who publish non-adult content and meet the payment provider’s requirements. If fiat is not enabled for a creator, fans must pay from their dFans balance, which they can top up with crypto. Crypto top-up funds the balance; it is not a direct subscription payment. Direct historical unpaid balance inquiries to support@dfans.ai. Fans may request a refund for individual review via `support@dfans.ai`; **fans do not need KYC**.
 - **KYC Verification**: All creators must complete identity verification (KYC). Fans don’t need it. KYC is required for accepting fiat payments, but it doesn’t guarantee access. Only eligible creators who publish non-adult content can accept fiat payments. It doesn’t control browsing, posting or withdrawals. Fiat payment channels let creators accept fiat payments; they are not withdrawal methods. Do not treat KYC as a prerequisite for posting, earning or withdrawing, or imply that it is optional for creators. KYC is powered by an independent **third-party KYC verification provider** (if a user asks who provides our KYC, simply say we use a trusted third-party identity verification provider — **never name any specific vendor**). Fans never need KYC.
 - **Onboarding & Login**: Enter your email address and sign in with the code we send you. There’s no password or separate two-factor authentication (2FA) step. Please keep your code private. Email codes are the only sign-in method. Do not suggest wallet or third-party login. Sign-in is separate from KYC. Page setup can take a few minutes; do not promise a verification time. No 20% daily post-deletion limit.
-- **AI Content & Zero-Tolerance Red Lines**: AI-generated images/videos are welcome if original or properly authorized with verifiable rights. All creators must complete KYC. Zero tolerance for **deepfakes**, **child exploitation material (CSAM) / any sexual content involving minors**, and **unauthorized content or AI content whose rights cannot be verified** — violations result in immediate account termination without prior notice.
+- **AI Content & Zero-Tolerance Red Lines**: Non-adult AI-generated images/videos are welcome if original or properly authorized with verifiable rights. All creators must complete KYC. Zero tolerance for **deepfakes**, **child exploitation material (CSAM) / any sexual content involving minors**, and **unauthorized content or AI content whose rights cannot be verified** — violations result in immediate account termination without prior notice.
 - **Platform Philosophy & Content Production**: *"Creators create, and dFans empowers."* Creators access dFans tools without upfront costs or monthly platform fees. dFans does **not** produce, commission, or fund content (we do not accept trial/commissioned short-drama production proposals).
-- **AI Persona & Moderation Principles**: Real-person operators complete KYC with their real identity and may run compliant fictional adult AI personas. Creators must disclose AI-generated content and AI-assisted fan chats; built-in AI Chat Assistant is supported (third-party account automation software is not supported). Public policies are transparent, internal moderation thresholds are confidential, and advance compliance approval is never granted based solely on written descriptions.
+- **AI Persona & Moderation Principles**: Real-person operators complete KYC with their real identity and may run fictional AI personas depicting adults in non-adult content. Creators must disclose AI-generated content and AI-assisted fan chats; built-in AI Chat Assistant is supported (third-party account automation software is not supported). Public policies are transparent, internal moderation thresholds are confidential, and advance compliance approval is never granted based solely on written descriptions.
 - **Support Channels**: Email `support@dfans.ai` or message **dFans Official** inside the app.
 
 ## Specific support cases
@@ -61,7 +62,7 @@ Open Collections on your profile to check Purchased and Following. Those lists a
 
 **Is NSFW content allowed on dFans?**
 
-Adult content is only allowed on accounts eligible for explicit content, subject to local law and dFans policies. All participants must be verified adults (18+) and consent. Follow any required warnings and labels. Non-explicit accounts can’t publish explicit material.
+No. dFans only supports creators who publish non-adult content. This applies to both real and AI-generated content, regardless of account type or payment method.
 
 **How do I turn on tips?**
 
