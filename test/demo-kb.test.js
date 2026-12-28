@@ -118,3 +118,19 @@ test('preview status distinguishes a release request from production activation'
   assert.equal(status.model, 'google/gemini-4-carbon');
   assert.equal(status.active, undefined);
 });
+
+test('card eligibility, crypto-only checkout and KYC are distinct from creator withdrawals', async () => {
+  const { ask, captured } = fixture();
+  const card = await ask('Can subscribers pay via their cRd or bamm not througj crypto ?');
+  assert.match(card.reply, /^Yes.*card.*checkout/i);
+  assert.match(card.reply, /non-adult/);
+  assert.doesNotMatch(card.reply, /bank transfer/i);
+  const crypto = await ask('They said they can only see the crypto payment screen.  How can I direct my subscriber and show him he can pay through fiat');
+  assert.match(crypto.reply, /may not meet/i);
+  assert.match(crypto.reply, /top up.*balance.*crypto.*balance/i);
+  assert.equal((await ask('Why can my subscriber only pay with crypto?')).reply, crypto.reply);
+  assert.match((await ask('How do I accept fiat payments?')).reply, /KYC.*doesn’t guarantee/i);
+  assert.match((await ask('Do fans need KYC?')).reply, /Fans don’t need it/);
+  assert.equal((await ask('How do I withdraw my earnings and what are the processing times?')).reply, newFaq.find(f => f.id === 'payouts').reply);
+  assert.equal(captured.requests.length, 0);
+});
