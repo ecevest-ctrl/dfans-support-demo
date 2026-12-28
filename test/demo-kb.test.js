@@ -134,3 +134,16 @@ test('card eligibility, crypto-only checkout and KYC are distinct from creator w
   assert.equal((await ask('How do I withdraw my earnings and what are the processing times?')).reply, newFaq.find(f => f.id === 'payouts').reply);
   assert.equal(captured.requests.length, 0);
 });
+
+test('non-adult content is required across dFans, independent of checkout or AI labels', async () => {
+  const { ask, captured } = fixture();
+  for (const q of ['Is NSFW content allowed on dFans?', 'Can I sell adult content if my fans pay with crypto?', 'Can I post AI-generated adult content?', 'Can adult content creators accept credit card payments?']) {
+    const { reply } = await ask(q);
+    assert.match(reply, /^No\. dFans only supports creators who publish non-adult content/);
+    assert.doesNotMatch(reply, /top up/i);
+  }
+  assert.match((await ask('Can I monetize AI-generated images or videos?')).reply, /non-adult/);
+  assert.match((await ask('Can my subscribers pay by credit card?')).reply, /if.*checkout/i);
+  assert.equal(captured.requests.length, 0);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'kb/shared/knowledge.md'), 'utf8'), /eligible for explicit content|Non-explicit accounts/i);
+});
