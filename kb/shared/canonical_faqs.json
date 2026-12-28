@@ -72,10 +72,9 @@
         "do i need kyc to post",
         "can i withdraw without kyc",
         "what does kyc affect",
-        "do i need kyc to browse",
-        "how do i accept fiat payments"
+        "do i need kyc to browse"
       ],
-      "reply": "All creators must complete identity verification (KYC). Fans don’t need it. Completing KYC gives creators access to fiat payment channels. It doesn’t control browsing, posting or withdrawals."
+      "reply": "All creators must complete identity verification (KYC). Fans don’t need it. KYC is required for accepting fiat payments, but it doesn’t guarantee access. Only eligible creators who publish non-adult content can accept fiat payments. It doesn’t control browsing, posting or withdrawals."
     },
     {
       "id": "login_method",
@@ -174,8 +173,43 @@
         "how can i pay",
         "what payment methods can i use"
       ],
-      "reply": "You can pay in fiat currency or crypto. Prices are in USD, and checkout shows the methods available for your purchase.",
+      "reply": "Prices are in USD. Check the payment options at checkout. If you see a credit card option, you can use it. If the creator can’t accept fiat payments, you’ll need to pay from your dFans balance. You can top it up with crypto.",
       "unhandled": false
+    },
+    {
+      "id": "subscriber_card",
+      "questions": [
+        "can subscribers pay via their crd or bamm not througj crypto",
+        "can subscribers pay via their card or bank not through crypto",
+        "can subscribers pay by card instead of crypto",
+        "can my subscribers pay by credit card",
+        "can my fans pay with a credit card",
+        "can subscribers pay without crypto",
+        "can my subscribers pay with fiat"
+      ],
+      "reply": "Yes, your subscribers can pay by credit card if that option appears at checkout. dFans currently offers fiat payments only to eligible creators who publish non-adult content. If you can’t accept fiat payments, your subscribers can top up their dFans balance with crypto and use that balance to subscribe."
+    },
+    {
+      "id": "subscriber_crypto_only",
+      "questions": [
+        "they said they can only see the crypto payment screen how can i direct my subscriber and show him he can pay through fiat",
+        "they said they can only see the crypto payment screen",
+        "how can i direct my subscriber and show him he can pay through fiat",
+        "why can my subscriber only pay with crypto",
+        "my subscriber only sees crypto at checkout",
+        "why cant my fans pay by card",
+        "my subscriber cant see the credit card option"
+      ],
+      "reply": "If your subscriber only sees crypto, your content may not meet the payment provider’s requirements for card payments. dFans currently supports fiat checkout only for eligible creators who publish non-adult content. If fiat payments aren’t enabled for you, ask your subscriber to top up their dFans balance with crypto, then use that balance to subscribe."
+    },
+    {
+      "id": "creator_accept_fiat",
+      "questions": [
+        "how do i accept fiat payments",
+        "does kyc guarantee card payments",
+        "can adult content creators accept credit card payments"
+      ],
+      "reply": "Only eligible creators who publish non-adult content can accept fiat payments on dFans. You’ll need to complete identity verification (KYC), but that alone doesn’t guarantee access. If fiat payments aren’t enabled, fans can use their dFans balance to subscribe and top it up with crypto."
     },
     {
       "id": "human",
